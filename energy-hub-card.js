@@ -215,6 +215,7 @@ class EnergyHubCard extends HTMLElement {
     this._colIdx = new Map();
     this._slots = [];
     this._avg = new Map();
+    this._demoted = new Set();
     this._wires = new Map();
     this._nodes = new Map();
     this._grp = new Map(); // group id -> member entity ids
@@ -251,7 +252,6 @@ class EnergyHubCard extends HTMLElement {
       auto_discover: false,
       auto_hold: 120, // seconds a ring device stays visible after it stops drawing
       exclude: [],
-      max_auto: 6,
       speed: 1, // pulse speed multiplier
       pulse_spacing: 26, // px between pulses
       inverter_limit: 11000, // W: maximum inverter / battery output; the battery outline is fully red at this discharge
@@ -508,13 +508,7 @@ class EnergyHubCard extends HTMLElement {
       // without grouping only the active ones matter; with it the idle ones are kept so a group can list all its members
       found.forEach((f) => cands.push({ d: { entity: f.id }, vis: f.vis, auto: true }));
     }
-    // loads that are not in a group: discovered ones are limited to `max_auto`
-    let nAuto = 0;
-    const keep = (x) => {
-      if (!x.vis) return false;
-      if (x.auto && ++nAuto > c.max_auto) return false;
-      return true;
-    };
+    const keep = (x) => x.vis; // only what is on show right now
     let list;
     this._grp = new Map();
     this._always = new Set();
@@ -532,6 +526,7 @@ class EnergyHubCard extends HTMLElement {
         list.push({ entity: 'unknown:house', isUnknown: true, name: c.unknown_name || this._t('unknown'), icon: 'mdi:help-circle-outline', color: c.unknown_color });
       }
     }
+    list = this._overflow(h, list);
     // each entity keeps its colour for the life of the card: configured devices take their position in the config,
     // discovered ones the next free slot the first time they appear, so others appearing/hiding never recolours them
     if (!this._colIdx) this._colIdx = new Map();
@@ -549,7 +544,7 @@ class EnergyHubCard extends HTMLElement {
       const color = d.color || EHC_PALETTE[this._colIdx.get(d.entity) % EHC_PALETTE.length];
       if (d.isGroup) {
         return {
-          entity: d.entity, name: d.name, icon: d.icon, color, pin: false, isGroup: true,
+          entity: d.entity, name: d.name, icon: d.icon, color, pin: false, isGroup: true, overflow: !!d.overflow,
           members: d.members.map((m) => ({
             entity: m.entity,
             name: m.name || ehcCleanName(h.states[m.entity]?.attributes.friendly_name) || m.entity,
@@ -632,6 +627,45 @@ class EnergyHubCard extends HTMLElement {
     return out;
   }
 
+  // More loads on show than the ring has room for: the busiest over the last ~5 minutes keep their own node and the rest
+  // gather into one "Other" node that opens as a pop-up. Loads that are always shown, grid-fed or "Unknown" are never moved.
+  _overflow(h, list) {
+    const ring = list.filter((d) => d.source !== 'grid');
+    const ids = ring.map((d) => d.entity);
+    this._trackAvg(h, ids);
+    this._demoted = new Set();
+    if (ring.length <= EHC_RING_MAX) return list;
+    const shownNow = new Set(this._slots.filter(Boolean).map((s) => s.id));
+    const fixed = (d) => d.isUnknown || d.always_show || (d.isGroup && this._always.has(d.entity));
+    const room = EHC_RING_MAX - 1 - ring.filter(fixed).length; // one node is kept for the "Other" group
+    // a load that is on show now is only replaced by one clearly busier (same margin as when a full ring takes a newcomer)
+    const rank = (d) => (this._avg.get(d.entity) || 0) * (shownNow.has(d.entity) ? 1.3 : 1) + (shownNow.has(d.entity) ? 10 : 0);
+    const movable = ring.filter((d) => !fixed(d)).sort((a, b) => rank(b) - rank(a));
+    const rest = movable.slice(Math.max(0, room));
+    if (!rest.length) return list;
+    const restSet = new Set(rest);
+    const members = [];
+    rest.forEach((d) => (d.isGroup ? members.push(...d.members) : members.push(d)));
+    rest.forEach((d) => this._demoted.add(d.entity));
+    const ov = { entity: 'g:overflow', isGroup: true, overflow: true, name: this._t('other'), icon: 'mdi:dots-horizontal-circle', members };
+    this._grp.set(ov.entity, members.map((m) => m.entity));
+    this._avg.set(ov.entity, this._avg.get(ov.entity) || 0);
+    return list.filter((d) => !restSet.has(d)).concat(ov);
+  }
+
+  // recent average power (a ~5 minute moving average) of ring entries; used to rank loads when there is not room for all
+  _trackAvg(h, ids) {
+    const now = Date.now();
+    const dt = Math.min(60, (now - (this._avgT || now)) / 1000);
+    this._avgT = now;
+    const k = 1 - Math.exp(-dt / 300);
+    ids.forEach((id) => {
+      const w = this._w(h, id) || 0;
+      const prev = this._avg.has(id) ? this._avg.get(id) : w;
+      this._avg.set(id, prev + (w - prev) * k);
+    });
+  }
+
   // power of a ring entry: a group is the sum of its members
   _w(h, id) {
     if (id === 'unknown:house') return this._unkW || 0;
@@ -667,24 +701,20 @@ class EnergyHubCard extends HTMLElement {
     const hold = (c.slot_hold_minutes >= 0 ? c.slot_hold_minutes : 30) * 60000;
     const slots = this._slots;
     const byId = new Map(ring.map((d) => [d.entity, d]));
-    // recent average power (about 5 minutes), used to rank loads when there is not room for all of them
-    const dt = Math.min(60, (now - (this._avgT || now)) / 1000);
-    this._avgT = now;
-    const k = 1 - Math.exp(-dt / 300);
-    const ids = new Set([...byId.keys(), ...slots.filter(Boolean).map((s) => s.id)]);
-    ids.forEach((id) => {
-      const w = this._w(h, id) || 0;
-      const prev = this._avg.has(id) ? this._avg.get(id) : w;
-      this._avg.set(id, prev + (w - prev) * k);
-    });
+    this._trackAvg(h, [...new Set([...byId.keys(), ...slots.filter(Boolean).map((s) => s.id)])]);
     const avg = (id) => this._avg.get(id) || 0;
     const always = new Set([...(c.devices || []).filter((d) => d && d.always_show).map((d) => d.entity), ...this._always]);
     slots.forEach((s) => {
       if (s && byId.has(s.id)) s.seen = now;
     });
     let released = false;
+    const freed = new Set(); // spots given up because the load moved into the "Other" node
     slots.forEach((s, i) => {
-      if (s && !byId.has(s.id) && now - s.seen > hold) {
+      if (!s || byId.has(s.id)) return;
+      if (this._demoted.has(s.id)) {
+        slots[i] = null;
+        freed.add(i);
+      } else if (now - s.seen > hold) {
         slots[i] = null;
         released = true;
       }
@@ -716,6 +746,7 @@ class EnergyHubCard extends HTMLElement {
       }
       slots[i] = { id: d.entity, seen: now };
     }
+    for (const i of [...freed].sort((a, b) => b - a)) if (slots[i] === null) slots.splice(i, 1); // a spot nobody took over: close it
     if (released) this._slots = slots.filter(Boolean); // close the gaps left by released spots
     const out = this._slots;
     while (out.length && !out[out.length - 1]) out.pop();
@@ -1397,6 +1428,7 @@ class EnergyHubCard extends HTMLElement {
     const shown = [], low = [];
     dev.members.forEach((m) => ((ehcWatts(h, m.entity) || 0) < thr ? low : shown).push(m));
     const by = (a, b) => (ehcWatts(h, b.entity) || 0) - (ehcWatts(h, a.entity) || 0);
+    if (low.length < 2) shown.push(...low.splice(0)); // a "Low demand" tile needs at least two devices
     return { shown: shown.sort(by), low: low.sort(by) };
   }
 
@@ -1433,7 +1465,7 @@ class EnergyHubCard extends HTMLElement {
     this._stage.appendChild(scrim);
     this._scrim = scrim;
     node.el.classList.add('open');
-    if (this._c.group_expand === 'inline') this._expandInline(dev, it, shown, low, scrim);
+    if (this._c.group_expand === 'inline' && !dev.overflow) this._expandInline(dev, it, shown, low, scrim); // the overflow node is always a pop-up
     else this._expandPopup(dev, shown, low, scrim);
   }
 
@@ -1760,7 +1792,6 @@ const EHC_EDITOR_SCHEMA = [
     type: 'expandable', name: '', title: 'Display and behaviour', expanded: false,
     schema: [
       { name: 'auto_discover', selector: { boolean: {} } },
-      { name: 'max_auto', selector: EHC_NUM(0, 19) },
       { name: 'auto_hold', selector: EHC_NUM(0, 3600, 's') },
       { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
       { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
@@ -1791,7 +1822,7 @@ const EHC_EDITOR_SCHEMA = [
 const EHC_EDITOR_DEFAULTS = {
   phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
-  unknown: false, max_auto: 6, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
+  unknown: false, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
 const EHC_EDITOR_LABELS = {
   title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', fuse_rating: 'Incoming fuse rating',
@@ -1800,12 +1831,12 @@ const EHC_EDITOR_LABELS = {
   label_house: 'House label', label_grid: 'Grid label', label_battery: 'Battery label', label_solar: 'Solar label', label_to_house: '"to house" label', label_to_battery: '"to battery" label', battery_charge: 'Battery charge power (into battery, W)',
   battery_discharge: 'Battery discharge power (out to house, W)', battery_soc: 'Battery state of charge (%)',
   inverter_limit: 'Inverter limit', solar: 'Solar to house (W)', solar_battery: 'Solar direct to battery (W, optional)', solar_max_power: 'Total solar array capacity',
-  auto_discover: 'Auto-discover other power sensors', max_auto: 'Maximum auto-discovered devices',
+  auto_discover: 'Auto-discover other power sensors',
   auto_hold: 'Keep idle devices visible for', hide_below: 'Loads: treat power below this as idle', flow_min: 'Grid, battery and solar wires: idle below', device_glow_max: 'Device glow is strongest at',
   speed: 'Pulse speed multiplier', entity: 'Device power sensor (W)', name: 'Name (optional)', icon: 'Icon (grid-fed only)',
   grouping: 'Group loads (by area or label)', group_by: 'Group by', group_labels: 'Only use these labels (optional)', group_expand: 'Show a group\'s members as',
   group_timeout: 'Close an opened group after (0 = never)', group_ungrouped: 'Loads with no group', group_min: 'Smallest group',
-  source_grid: 'Fed from the grid (like the car charger)', always_show: 'Always show (never auto-hide)', color: 'Colour (hex, optional)',
+  source_grid: 'Fed from grid directly - e.g. EV charger', always_show: 'Always show (never auto-hide)', color: 'Colour (hex, optional)',
   unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
 };
 const EHC_DEVICE_SCHEMA = [

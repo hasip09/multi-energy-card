@@ -33,7 +33,7 @@ See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented c
 
 Add the card from the dashboard editor and use the visual editor for sensors, solar and battery limits. Its **Devices** list
 shows every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
-set its name, icon, colour, grid-fed and always-show; untick it to leave it out (its options are hidden). With
+set its name, icon, colour, fed from grid directly (e.g. EV charger) and always-show; untick it to leave it out (its options are hidden). With
 `auto_discover` on, sensors are shown unless unticked; with it off, only ticked ones are. A sensor that is not listed can be
 added at the bottom.
 
@@ -85,7 +85,7 @@ devices:
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |
 | `unknown` | `false` | Show an "Unknown" load: the house load minus every included device (idle and hidden ones count too; grid-fed loads are not part of it). Shown while above `hide_below`. Not shown when negative |
 | `unknown_name` / `unknown_color` | translated / `#9e9e9e` | Its name and colour |
-| `exclude` / `max_auto` | `[]` / `6` | Filters for auto discovery. An `exclude` entry that is a full entity id (what the editor writes) matches only that sensor; any other text matches part of an entity id or name. `max_auto` limits discovered loads |
+| `exclude` | `[]` | Filter for auto discovery. An `exclude` entry that is a full entity id (what the editor writes) matches only that sensor; any other text matches part of an entity id or name. |
 | `auto_hold` | `120` | Seconds a ring device stays visible after going idle |
 | `slot_hold_minutes` | `30` | Minutes an idle ring device keeps its position. After that its spot is released and the others close up (same order, same colours) |
 | `labels` | | Override text: `house`, `grid`, `battery`, `solar`, `to_house`, `to_battery`, `unknown`, `low_demand`. Defaults follow the Home Assistant language (en, fr, de, es, nl, it, pt; machine-written) |
@@ -111,7 +111,7 @@ all of them (idle ones dimmed), with `inline` they fan out around the group, wir
 time left before it closes itself (`group_timeout`); hovering or clicking a member restarts it. Grid-fed (`source: grid`)
 loads are never grouped.
 
-Loads below `hide_below` are not listed individually when a group opens. They sit behind one **Low demand** tile that shows how many
+Loads below `hide_below` are not listed individually when a group opens (with at least two of them; a single one is shown as it is). They sit behind one **Low demand** tile that shows how many
 they are and their combined power. Click it to expand them the same way (a panel with a back arrow, or a second fan of nodes
 in `inline` mode); click it again to fold them away. A load moves between the tile and the list as it crosses the threshold. A group is shown while any member is active and keeps its ring position like any other load.
 
@@ -129,7 +129,9 @@ is taken off the grid share of that charge.
 
 The ring holds up to 19 loads (7 inner, 12 outer). Each load keeps its position and colour; when one goes idle its spot is
 held for `slot_hold_minutes` before the ring closes up. If more loads are active than fit, the ones with the highest
-recent average power get the spots (and, when first placed, the inner ring). Positions are remembered while the page is
-open, not across reloads. Raise `max_auto` if you use `auto_discover` with many sensors.
+recent average power (the last ~5 minutes) keep their own nodes and the rest gather into one **Other** node showing how many
+there are and their combined power. Click it to open a pop-up listing them. A load that is clearly busier takes a spot from
+the quietest one, which moves into Other. Loads that are always shown or fed from grid directly are never moved. Positions
+are remembered while the page is open, not across reloads. (`max_auto` has been removed; it is ignored if still in your YAML.)
 
 In sections dashboards the card now defaults to full width.
