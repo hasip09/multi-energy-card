@@ -1840,6 +1840,7 @@ const EHC_EDITOR_LABELS = {
   speed: 'Pulse speed multiplier', entity: 'Device power sensor (W)', name: 'Name (optional)', icon: 'Icon (grid-fed only)',
   grouping: 'Group loads (by area or label)', group_by: 'Group by', group_labels: 'Only use these labels (optional)', group_expand: 'Show a group\'s members as',
   group_timeout: 'Close an opened group after (0 = never)', group_ungrouped: 'Loads with no group', group_min: 'Smallest group',
+  exclude_words: 'Leave out devices with these words in their name (separate with commas)',
   source_grid: 'Fed from grid directly - e.g. EV charger', always_show: 'Always show (never auto-hide)', color: 'Colour (hex, optional)',
   unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
 };
@@ -1881,6 +1882,7 @@ class EnergyHubCardEditor extends HTMLElement {
     this._hass = h;
     if (this._main) this._main.hass = h;
     if (this._addForm) this._addForm.hass = h;
+    if (this._exForm) this._exForm.hass = h;
     (this._rows || []).forEach((r) => r.form && (r.form.hass = h));
     this._devices_render();
   }
@@ -1907,6 +1909,7 @@ class EnergyHubCardEditor extends HTMLElement {
       <div class="main"></div>
       <h4>Devices</h4>
       <div class="hint">Every power sensor the card can use. Tick a sensor to show it on the dashboard and set how it behaves; untick it to leave it out. With Auto-discover on, sensors are shown unless you untick them. Unticked sensors are not counted in the "Unknown" load.</div>
+      <div class="exw"></div>
       <input class="flt" type="search" placeholder="Filter">
       <div class="dl"></div>
       <h4>Add a sensor that is not listed</h4>
@@ -1918,6 +1921,12 @@ class EnergyHubCardEditor extends HTMLElement {
     this._main.hass = this._hass;
     this._main.addEventListener('value-changed', (e) => this._mainChanged(e.detail.value));
     this._root.querySelector('.main').appendChild(this._main);
+    this._exForm = document.createElement('ha-form');
+    this._exForm.schema = [{ name: 'exclude_words', selector: { text: {} } }];
+    this._exForm.computeLabel = this._label;
+    this._exForm.hass = this._hass;
+    this._exForm.addEventListener('value-changed', (e) => this._setWords(e.detail.value && e.detail.value.exclude_words));
+    this._root.querySelector('.exw').appendChild(this._exForm);
     this._dl = this._root.querySelector('.dl');
     this._root.querySelector('.flt').addEventListener('input', () => this._devices_render());
     this._addForm = document.createElement('ha-form');
@@ -1939,6 +1948,23 @@ class EnergyHubCardEditor extends HTMLElement {
     return Array.isArray(this._cfg.devices) ? this._cfg.devices : [];
   }
 
+  // `exclude` holds two kinds of entry: full entity ids (the ticks below) and words matched against ids and names
+  _isId(x) {
+    return /^[a-z0-9_]+\.[a-z0-9_]+$/i.test(String(x).trim());
+  }
+
+  _words() {
+    return this._excl().filter((x) => !this._isId(x));
+  }
+
+  // the words field: whatever is typed becomes the word entries, the id entries are kept
+  _setWords(text) {
+    const words = String(text || '').split(',').map((w) => w.trim()).filter(Boolean);
+    const ids = this._excl().filter((x) => this._isId(x));
+    this._typed = words.join(',');
+    this._commit(this._devices().slice(), [...ids, ...words]);
+  }
+
   _excl() {
     const e = this._cfg.exclude;
     return (Array.isArray(e) ? e : e ? [e] : []).map((x) => String(x));
@@ -1949,6 +1975,11 @@ class EnergyHubCardEditor extends HTMLElement {
     if (typeof data.grid_current === 'string') data.grid_current = [data.grid_current];
     EHC_LABEL_KEYS.forEach((k) => (data['label_' + k] = (this._cfg.labels || {})[k] || ''));
     this._main.data = data;
+    const w = this._words();
+    if (this._exForm && w.join(',') !== this._typed) {
+      this._typed = w.join(',');
+      this._exForm.data = { exclude_words: w.join(', ') };
+    }
     this._devices_render();
   }
 
