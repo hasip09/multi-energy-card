@@ -882,6 +882,7 @@ class EnergyHubCard extends HTMLElement {
     this._gw.textContent = '';
     this._gd.textContent = '';
     this._stage.querySelectorAll('.node').forEach((n) => n.remove());
+    this._stage.querySelectorAll('.batt').forEach((n) => n !== this._battEl && n.remove()); // any stray copy
     // the battery element is kept across rebuilds (it is only repositioned), so its fill never resets or flashes
     if (!hasBat && this._battEl) {
       this._battEl.remove();
@@ -1168,7 +1169,10 @@ class EnergyHubCard extends HTMLElement {
   _addBattery(l, t, w, h, o) {
     const u = this._layoutInfo.u;
     let el = this._battEl;
-    if (!el || !el.isConnected) {
+    // `isConnected` is false while Home Assistant has the whole card detached (edit mode): never use it to decide
+    // the battery is gone, or a second one is created next to the first
+    if (!el || el.parentNode !== this._stage) {
+      this._stage.querySelectorAll('.batt').forEach((n) => n.remove());
       el = document.createElement('div');
       el.className = 'batt';
       el.innerHTML =
