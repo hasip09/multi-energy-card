@@ -29,6 +29,26 @@ Copy `energy-hub-card.js` to `/config/www/` and add a dashboard resource:
 
 See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented config.
 
+## Several batteries
+
+For a house with more than one battery (up to three), keep the first battery in the usual `battery_*` keys and list the others under `batteries`:
+
+```yaml
+battery_name: Garage
+battery_charge: sensor.garage_charge_power
+battery_discharge: sensor.garage_discharge_power
+battery_soc: sensor.garage_soc
+inverter_limit: 5000
+batteries:
+  - name: Loft
+    charge: sensor.loft_charge_power
+    discharge: sensor.loft_discharge_power
+    soc: sensor.loft_soc
+    inverter_limit: 3000   # optional; defaults to the top-level inverter_limit
+```
+
+The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. In the visual editor the extra batteries are on the Power tab.
+
 ## Configuring
 
 Add the card from the dashboard editor and use the visual editor. It has five tabs: **Power** (grid, battery and solar sensors), **Devices**, **Groups** (greyed out until grouping is on, with a preview of the groups your devices fall into), **Display** (thresholds and timings) and **Labels** (text overrides). The **Devices** tab lists
@@ -76,6 +96,8 @@ devices:
 | `solar_battery` | | Optional: solar power going straight into the battery (W). Adds a second cable from the panel to the battery |
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
+| `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
+| `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |
 | `battery_scale` | `large` | `small` (as wide as a load circle), `medium` or `large` |
 | `inverter_limit` | `11000` | W at which the battery outline is fully red (`battery_max_power` still works) |
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
