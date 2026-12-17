@@ -566,29 +566,7 @@ class EnergyHubCard extends HTMLElement {
 
   // Which group (if any) a load belongs to: its area (the entity's own, else its device's) or one of its labels.
   _groupOf(h, id) {
-    const c = this._c;
-    const e = h.entities && h.entities[id];
-    if (c.group_by === 'label') {
-      const want = (Array.isArray(c.group_labels) ? c.group_labels : []).map((x) => String(x).toLowerCase());
-      const found = ((e && e.labels) || []).map((l) => {
-        const lab = h.labels && h.labels[l];
-        return { id: l, name: (lab && lab.name) || ehcPretty(l), icon: lab && lab.icon };
-      });
-      let pool = found;
-      if (want.length) {
-        pool = found.filter((l) => want.includes(l.id.toLowerCase()) || want.includes(l.name.toLowerCase()));
-        pool.sort((a, b) => want.findIndex((x) => x === a.id.toLowerCase() || x === a.name.toLowerCase()) - want.findIndex((x) => x === b.id.toLowerCase() || x === b.name.toLowerCase()));
-      } else {
-        pool.sort((a, b) => a.name.localeCompare(b.name)); // several labels: the first alphabetically
-      }
-      const l = pool[0];
-      return l ? { key: 'g:label:' + l.id, name: l.name, icon: l.icon || 'mdi:label' } : null;
-    }
-    const dev = e && e.device_id && h.devices && h.devices[e.device_id];
-    const aid = (e && e.area_id) || (dev && dev.area_id);
-    if (!aid) return null;
-    const a = h.areas && h.areas[aid];
-    return { key: 'g:area:' + aid, name: (a && a.name) || ehcPretty(aid), icon: (a && a.icon) || 'mdi:floor-plan' };
+    return ehcGroupOf(h, id, this._c);
   }
 
   // Turns the candidate loads into what goes on the ring: group nodes plus the loads left over.
@@ -1761,8 +1739,34 @@ class EnergyHubCard extends HTMLElement {
 // ------------------------------------------------------------------ visual editor
 const EHC_ENT = { entity: { domain: 'sensor' } };
 const EHC_NUM = (min, max, unit, step) => ({ number: { min, max, step: step || 1, mode: 'box', ...(unit ? { unit_of_measurement: unit } : {}) } });
+function ehcGroupOf(h, id, c) {
+  const e = h.entities && h.entities[id];
+  if (c.group_by === 'label') {
+    const want = (Array.isArray(c.group_labels) ? c.group_labels : []).map((x) => String(x).toLowerCase());
+    const found = ((e && e.labels) || []).map((l) => {
+      const lab = h.labels && h.labels[l];
+      return { id: l, name: (lab && lab.name) || ehcPretty(l), icon: lab && lab.icon };
+    });
+    let pool = found;
+    if (want.length) {
+      pool = found.filter((l) => want.includes(l.id.toLowerCase()) || want.includes(l.name.toLowerCase()));
+      pool.sort((a, b) => want.findIndex((x) => x === a.id.toLowerCase() || x === a.name.toLowerCase()) - want.findIndex((x) => x === b.id.toLowerCase() || x === b.name.toLowerCase()));
+    } else {
+      pool.sort((a, b) => a.name.localeCompare(b.name)); // several labels: the first alphabetically
+    }
+    const l = pool[0];
+    return l ? { key: 'g:label:' + l.id, name: l.name, icon: l.icon || 'mdi:label' } : null;
+  }
+  const dev = e && e.device_id && h.devices && h.devices[e.device_id];
+  const aid = (e && e.area_id) || (dev && dev.area_id);
+  if (!aid) return null;
+  const a = h.areas && h.areas[aid];
+  return { key: 'g:area:' + aid, name: (a && a.name) || ehcPretty(aid), icon: (a && a.icon) || 'mdi:floor-plan' };
+}
+
 const EHC_LABEL_KEYS = ['house', 'grid', 'battery', 'solar', 'to_house', 'to_battery', 'unknown', 'low_demand'];
-const EHC_EDITOR_SCHEMA = [
+const EHC_SEL = (opts) => ({ select: { mode: 'dropdown', options: opts } });
+const EHC_TAB_POWER = [
   { name: 'title', selector: { text: {} } },
   {
     type: 'expandable', name: '', title: 'Grid', expanded: true,
@@ -1781,7 +1785,7 @@ const EHC_EDITOR_SCHEMA = [
       { name: 'battery_discharge', selector: EHC_ENT },
       { name: 'battery_soc', selector: EHC_ENT },
       { name: 'inverter_limit', selector: EHC_NUM(500, 100000, 'W', 100) },
-      { name: 'battery_scale', selector: { select: { mode: 'dropdown', options: [{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }] } } },
+      { name: 'battery_scale', selector: EHC_SEL([{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]) },
     ],
   },
   {
@@ -1792,37 +1796,33 @@ const EHC_EDITOR_SCHEMA = [
       { name: 'solar_max_power', selector: EHC_NUM(100, 100000, 'W', 100) },
     ],
   },
-  {
-    type: 'expandable', name: '', title: 'Display and behaviour', expanded: false,
-    schema: [
-      { name: 'auto_discover', selector: { boolean: {} } },
-      { name: 'auto_hold', selector: EHC_NUM(0, 3600, 's') },
-      { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
-      { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
-      { name: 'flow_min', selector: EHC_NUM(0, 500, 'W') },
-      { name: 'device_glow_max', selector: EHC_NUM(100, 20000, 'W', 100) },
-      { name: 'speed', selector: EHC_NUM(0.1, 5, '', 0.1) },
-      { name: 'unknown', selector: { boolean: {} } },
-      { name: 'unknown_name', selector: { text: {} } },
-    ],
-  },
-  {
-    type: 'expandable', name: '', title: 'Groups', expanded: false,
-    schema: [
-      { name: 'grouping', selector: { boolean: {} } },
-      { name: 'group_by', selector: { select: { mode: 'dropdown', options: [{ value: 'area', label: 'Area' }, { value: 'label', label: 'Label' }] } } },
-      { name: 'group_labels', selector: { text: { multiple: true } } },
-      { name: 'group_expand', selector: { select: { mode: 'dropdown', options: [{ value: 'popup', label: 'Pop-up' }, { value: 'inline', label: 'In place' }] } } },
-      { name: 'group_timeout', selector: EHC_NUM(0, 300, 's') },
-      { name: 'group_ungrouped', selector: { select: { mode: 'dropdown', options: [{ value: 'ring', label: 'Leave as they are' }, { value: 'other', label: 'Collect into "Other"' }] } } },
-      { name: 'group_min', selector: EHC_NUM(1, 10) },
-    ],
-  },
-  {
-    type: 'expandable', name: '', title: 'Labels (leave blank to use the Home Assistant language)', expanded: false,
-    schema: EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } })),
-  },
 ];
+const EHC_TAB_DEVICES = [
+  { name: 'auto_discover', selector: { boolean: {} } },
+  { name: 'unknown', selector: { boolean: {} } },
+  { name: 'unknown_name', selector: { text: {} } },
+];
+// the group options are greyed out until grouping is switched on
+const ehcTabGroups = (on) =>
+  [
+    { name: 'grouping', selector: { boolean: {} } },
+    { name: 'group_by', selector: EHC_SEL([{ value: 'area', label: 'Area' }, { value: 'label', label: 'Label' }]) },
+    { name: 'group_expand', selector: EHC_SEL([{ value: 'popup', label: 'Pop-up' }, { value: 'inline', label: 'In place' }]) },
+    { name: 'group_timeout', selector: EHC_NUM(0, 300, 's') },
+    { name: 'group_min', selector: EHC_NUM(1, 10) },
+    { name: 'group_ungrouped', selector: EHC_SEL([{ value: 'ring', label: 'Leave as they are' }, { value: 'other', label: 'Collect into "Other"' }]) },
+    { name: 'group_labels', selector: { text: { multiple: true } } },
+  ].map((f, i) => (i && !on ? { ...f, disabled: true } : f));
+const EHC_TAB_DISPLAY = [
+  { name: 'auto_hold', selector: EHC_NUM(0, 3600, 's') },
+  { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
+  { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
+  { name: 'flow_min', selector: EHC_NUM(0, 500, 'W') },
+  { name: 'device_glow_max', selector: EHC_NUM(100, 20000, 'W', 100) },
+  { name: 'speed', selector: EHC_NUM(0.1, 5, '', 0.1) },
+];
+const EHC_TAB_LABELS = EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
+const EHC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const EHC_EDITOR_DEFAULTS = {
   phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
@@ -1870,29 +1870,43 @@ class EnergyHubCardEditor extends HTMLElement {
     super();
     this._root = this.attachShadow({ mode: 'open' });
     this._cfg = {};
+    this._tab = 'power';
+    this._forms = {};
+    this._rows = [];
   }
 
   setConfig(config) {
     this._cfg = config || {};
-    if (!this._main) this._build();
+    if (!this._built) this._build();
     this._sync();
   }
 
   set hass(h) {
     this._hass = h;
-    if (this._main) this._main.hass = h;
+    Object.values(this._forms).forEach((f) => (f.hass = h));
     if (this._addForm) this._addForm.hass = h;
     if (this._exForm) this._exForm.hass = h;
-    (this._rows || []).forEach((r) => r.form && (r.form.hass = h));
+    this._rows.forEach((r) => r.form && (r.form.hass = h));
     this._devices_render();
+    this._preview();
   }
 
   _label = (s) => EHC_EDITOR_LABELS[s.name] || s.title || s.name;
 
+  _schemaFor(name) {
+    return { power: EHC_TAB_POWER, devices: EHC_TAB_DEVICES, groups: ehcTabGroups(!!this._cfg.grouping), display: EHC_TAB_DISPLAY, labels: EHC_TAB_LABELS }[name];
+  }
+
   _build() {
+    this._built = true;
     this._root.innerHTML = `
       <style>
         :host{display:block}
+        .tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--divider-color,#444);margin:0 0 14px}
+        .tab{font:inherit;font-weight:500;font-size:.95em;cursor:pointer;background:none;border:0;border-bottom:2px solid transparent;color:var(--secondary-text-color);padding:10px 12px;margin-bottom:-1px}
+        .tab.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
+        .tab small{background:var(--divider-color,#444);color:var(--primary-text-color);border-radius:9px;padding:0 6px;font-size:.8em;margin-left:5px}
+        .pane{display:none}.pane.on{display:block}
         h4{margin:18px 0 6px;font-size:1em;font-weight:500}
         .hint{color:var(--secondary-text-color);font-size:.85em;margin:2px 0 6px}
         .flt{box-sizing:border-box;width:100%;margin:6px 0;padding:6px 8px;font:inherit;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px}
@@ -1905,22 +1919,41 @@ class EnergyHubCardEditor extends HTMLElement {
         .dv.off .n{opacity:.55;text-decoration:line-through}
         .dv details{margin:2px 0 6px 28px}
         .dv summary{cursor:pointer;color:var(--secondary-text-color);font-size:.9em;padding:2px 0}
+        .chip{display:inline-block;border:1px solid var(--divider-color,#555);border-radius:12px;padding:1px 10px;font-size:.85em;margin:2px 4px 2px 0}
       </style>
-      <div class="main"></div>
-      <h4>Devices</h4>
-      <div class="hint">Every power sensor the card can use. Tick a sensor to show it on the dashboard and set how it behaves; untick it to leave it out. With Auto-discover on, sensors are shown unless you untick them. Unticked sensors are not counted in the "Unknown" load.</div>
-      <div class="exw"></div>
-      <input class="flt" type="search" placeholder="Filter">
-      <div class="dl"></div>
-      <h4>Add a sensor that is not listed</h4>
-      <div class="add"></div>
-      <div class="hint" style="margin-top:14px">Advanced options (<code>exclude</code> text patterns, <code>group_labels</code>, ...) can be set in the YAML editor.</div>`;
-    this._main = document.createElement('ha-form');
-    this._main.schema = EHC_EDITOR_SCHEMA;
-    this._main.computeLabel = this._label;
-    this._main.hass = this._hass;
-    this._main.addEventListener('value-changed', (e) => this._mainChanged(e.detail.value));
-    this._root.querySelector('.main').appendChild(this._main);
+      <div class="tabs"></div>
+      <div class="pane" data-p="power"><div class="f"></div></div>
+      <div class="pane" data-p="devices">
+        <div class="f"></div>
+        <div class="hint">Every power sensor the card can use. Tick a sensor to show it on the dashboard and set how it behaves; untick it to leave it out. With Auto-discover on, sensors are shown unless you untick them. Unticked sensors are not counted in the "Unknown" load.</div>
+        <div class="exw"></div>
+        <input class="flt" type="search" placeholder="Filter">
+        <div class="dl"></div>
+        <h4>Add a sensor that is not listed</h4>
+        <div class="add"></div>
+      </div>
+      <div class="pane" data-p="groups">
+        <div class="hint">Gather loads by area or label. Click a group to see its members; loads below the hide threshold sit under "Low demand". With more than 19 loads showing, the busiest keep their own node and the rest gather in "Other".</div>
+        <div class="f"></div>
+        <div class="gprev"></div>
+      </div>
+      <div class="pane" data-p="display"><div class="f"></div></div>
+      <div class="pane" data-p="labels"><div class="hint">Leave blank to use the Home Assistant language.</div><div class="f"></div></div>
+      <div class="hint" style="margin-top:14px">Advanced options (<code>exclude</code> text patterns, <code>group_labels</code>, ...) can also be set in the YAML editor.</div>`;
+    const bar = this._root.querySelector('.tabs');
+    EHC_TABS.forEach(([id, label]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tab';
+      b.dataset.t = id;
+      b.textContent = label;
+      if (id === 'devices') {
+        this._badge = document.createElement('small');
+        b.appendChild(this._badge);
+      }
+      b.addEventListener('click', () => this._show(id));
+      bar.appendChild(b);
+    });
     this._exForm = document.createElement('ha-form');
     this._exForm.schema = [{ name: 'exclude_words', selector: { text: {} } }];
     this._exForm.computeLabel = this._label;
@@ -1941,7 +1974,25 @@ class EnergyHubCardEditor extends HTMLElement {
       this._setInclude(id, true, true);
     });
     this._root.querySelector('.add').appendChild(this._addForm);
-    this._rows = [];
+    this._show(this._tab);
+  }
+
+  // a tab's form is only built when the tab is first opened
+  _show(id) {
+    this._tab = id;
+    this._root.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.t === id));
+    this._root.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.dataset.p === id));
+    if (!this._forms[id]) {
+      const f = document.createElement('ha-form');
+      f.schema = this._schemaFor(id);
+      f.computeLabel = this._label;
+      f.hass = this._hass;
+      f.addEventListener('value-changed', (e) => this._formChanged(id, e.detail.value));
+      this._root.querySelector(`.pane[data-p="${id}"] .f`).appendChild(f);
+      this._forms[id] = f;
+      if (this._data) f.data = this._data;
+    }
+    this._preview();
   }
 
   _devices() {
@@ -1974,13 +2025,55 @@ class EnergyHubCardEditor extends HTMLElement {
     const data = { ...EHC_EDITOR_DEFAULTS, ...this._cfg };
     if (typeof data.grid_current === 'string') data.grid_current = [data.grid_current];
     EHC_LABEL_KEYS.forEach((k) => (data['label_' + k] = (this._cfg.labels || {})[k] || ''));
-    this._main.data = data;
+    this._data = data;
+    Object.values(this._forms).forEach((f) => (f.data = data));
+    const on = !!this._cfg.grouping;
+    if (this._forms.groups && this._gOn !== on) this._forms.groups.schema = ehcTabGroups(on);
+    this._gOn = on;
     const w = this._words();
     if (this._exForm && w.join(',') !== this._typed) {
       this._typed = w.join(',');
       this._exForm.data = { exclude_words: w.join(', ') };
     }
     this._devices_render();
+    this._preview();
+  }
+
+  // the groups the included devices would fall into, so you can see what grouping does before relying on it
+  _preview() {
+    const el = this._root && this._root.querySelector('.gprev');
+    if (!el) return;
+    el.textContent = '';
+    if (!this._cfg.grouping || !this._hass || this._tab !== 'groups') return;
+    const cfg = { ...this._cfg, group_by: this._cfg.group_by || 'area' };
+    const min = Math.max(1, Number(this._cfg.group_min == null ? 2 : this._cfg.group_min) || 1);
+    const by = new Map();
+    let none = 0;
+    this._model()
+      .filter((r) => r.on && !(r.d && typeof r.d === 'object' && r.d.source === 'grid'))
+      .forEach((r) => {
+        const g = ehcGroupOf(this._hass, r.id, cfg);
+        if (!g) none++;
+        else by.set(g.key, { name: g.name, n: (by.get(g.key) ? by.get(g.key).n : 0) + 1 });
+      });
+    const chips = [];
+    [...by.values()].sort((a, b) => b.n - a.n).forEach((g) => (g.n < min ? (none += g.n) : chips.push(`${g.name} · ${g.n}`)));
+    if (none) chips.push(`${this._cfg.group_ungrouped === 'other' ? 'Other' : 'No group'} · ${none}`);
+    const h = document.createElement('h4');
+    h.textContent = 'Preview of the groups';
+    el.appendChild(h);
+    if (!chips.length) {
+      const e = document.createElement('div');
+      e.className = 'hint';
+      e.textContent = 'No devices to group yet.';
+      el.appendChild(e);
+    }
+    chips.forEach((c) => {
+      const s = document.createElement('span');
+      s.className = 'chip';
+      s.textContent = c;
+      el.appendChild(s);
+    });
   }
 
   // one entry per power sensor (plus any configured sensor that is not one), each with an include tick and its options
@@ -2017,7 +2110,7 @@ class EnergyHubCardEditor extends HTMLElement {
     const q = (this._root.querySelector('.flt').value || '').toLowerCase();
     const all = this._model();
     const rows = all.filter((r) => !q || r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
-    this._root.querySelector('h4').textContent = `Devices (${all.filter((r) => r.on).length} shown of ${all.length})`;
+    if (this._badge) this._badge.textContent = all.filter((r) => r.on).length;
     // rebuild only when the list or a tick changes, so typing in an option is never interrupted
     const sig = rows.map((r) => r.id + (r.on ? '+' : '-') + (r.viaPattern ? 'p' : '')).join(',') + '|' + !!this._cfg.auto_discover;
     if (sig !== this._devSig) {
@@ -2140,11 +2233,11 @@ class EnergyHubCardEditor extends HTMLElement {
     this._commit(devs, this._excl());
   }
 
-  _mainChanged(value) {
+  _formChanged(name, value) {
     const out = { ...this._cfg };
     const keys = [];
     const walk = (sch) => sch.forEach((f) => (f.schema ? walk(f.schema) : f.name && keys.push(f.name)));
-    walk(EHC_EDITOR_SCHEMA);
+    walk(this._schemaFor(name));
     keys.forEach((k) => {
       const v = value[k];
       const dflt = EHC_EDITOR_DEFAULTS[k];
@@ -2157,14 +2250,16 @@ class EnergyHubCardEditor extends HTMLElement {
       if (!out.grid_current.length) delete out.grid_current;
       else if (out.grid_current.length === 1) out.grid_current = out.grid_current[0];
     }
-    const labels = {};
-    EHC_LABEL_KEYS.forEach((k) => {
-      const v = value['label_' + k];
-      if (v) labels[k] = v;
-    });
-    delete out.labels;
-    if (Object.keys(labels).length) out.labels = labels;
-    EHC_LABEL_KEYS.forEach((k) => delete out['label_' + k]);
+    if (name === 'labels') {
+      const labels = {};
+      EHC_LABEL_KEYS.forEach((k) => {
+        const v = value['label_' + k];
+        if (v) labels[k] = v;
+      });
+      delete out.labels;
+      if (Object.keys(labels).length) out.labels = labels;
+      EHC_LABEL_KEYS.forEach((k) => delete out['label_' + k]);
+    }
     this._emit(out);
   }
 
