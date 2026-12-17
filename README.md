@@ -32,7 +32,7 @@ See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented c
 ## Configuring
 
 Add the card from the dashboard editor and use the visual editor. It has five tabs: **Power** (grid, battery and solar sensors), **Devices**, **Groups** (greyed out until grouping is on, with a preview of the groups your devices fall into), **Display** (thresholds and timings) and **Labels** (text overrides). The **Devices** tab lists
-shows every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
+every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
 set its name, icon, colour, fed from grid directly (e.g. EV charger) and always-show; untick it to leave it out (its options are hidden). With
 `auto_discover` on, sensors are shown unless unticked; with it off, only ticked ones are. A sensor that is not listed can be
 added at the bottom.
