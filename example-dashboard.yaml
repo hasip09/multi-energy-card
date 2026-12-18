@@ -32,9 +32,3 @@ devices:
 # labels:                                 # override the text (defaults follow the HA language)
 #   house: Home
 #   grid: Mains
-# grouping: true                          # gather loads into groups by area (or label); click a group to see its members
-# group_by: area                          # area | label
-# group_expand: popup                     # popup | inline
-# group_timeout: 20                       # seconds until an opened group closes itself (0 = never)
-# group_ungrouped: ring                   # ring | other
-# unknown: true                         # show the house load that the included devices do not account for

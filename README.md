@@ -29,39 +29,10 @@ Copy `energy-hub-card.js` to `/config/www/` and add a dashboard resource:
 
 See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented config.
 
-## Grid import / export history
-
-Click the pylon to see how much you imported from and exported to the grid over any period. Enter a start and end (or use Today / Last 24 h / Last 7 days) and the pop-up shows a line chart of the grid power with the two totals in kWh. Close it with the Close button or Esc.
-
-The totals come from the recorded history of your grid sensor: each reading is held until the next one and the power is integrated over time (import is the positive part, export the negative part, after `grid_invert`). Ranges over 7 days use Home Assistant's long-term hourly statistics instead, where import and export are netted within each hour, so they read slightly lower than a power-based figure over short ranges. Home Assistant only keeps detailed history for 10 days by default (the recorder's `purge_keep_days`), and the grid sensor needs a `state_class` for long-term statistics to exist.
-
-## Several batteries
-
-For a house with more than one battery (up to three), keep the first battery in the usual `battery_*` keys and list the others under `batteries`:
-
-```yaml
-battery_name: Garage
-battery_charge: sensor.garage_charge_power
-battery_discharge: sensor.garage_discharge_power
-battery_soc: sensor.garage_soc
-inverter_limit: 5000
-batteries:
-  - name: Loft
-    charge: sensor.loft_charge_power
-    discharge: sensor.loft_discharge_power
-    soc: sensor.loft_soc
-    inverter_limit: 3000   # optional; defaults to the top-level inverter_limit
-```
-
-The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. In the visual editor the extra batteries are on the Power tab.
-
 ## Configuring
 
-Add the card from the dashboard editor and use the visual editor. It has five tabs: **Power** (grid, battery and solar sensors), **Devices**, **Groups** (greyed out until grouping is on, with a preview of the groups your devices fall into), **Display** (thresholds and timings) and **Labels** (text overrides). The **Devices** tab lists
-every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
-set its name, icon, colour, fed from grid directly (e.g. EV charger) and always-show; untick it to leave it out (its options are hidden). With
-`auto_discover` on, sensors are shown unless unticked; with it off, only ticked ones are. A sensor that is not listed can be
-added at the bottom.
+Add the card from the dashboard editor and use the visual editor for sensors, solar, battery limits and the device list
+(add, remove, reorder, mark as grid-fed or always-shown). Colours and `exclude` are YAML-only.
 
 ## Example
 
@@ -102,47 +73,23 @@ devices:
 | `solar_battery` | | Optional: solar power going straight into the battery (W). Adds a second cable from the panel to the battery |
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
-| `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
-| `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
-| `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |
 | `battery_scale` | `large` | `small` (as wide as a load circle), `medium` or `large` |
 | `inverter_limit` | `11000` | W at which the battery outline is fully red (`battery_max_power` still works) |
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show}` |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |
-| `unknown` | `false` | Show an "Unknown" load: the house load minus every included device (idle and hidden ones count too; grid-fed loads are not part of it). Shown while above `hide_below`. Not shown when negative |
-| `unknown_name` / `unknown_color` | translated / `#9e9e9e` | Its name and colour |
-| `exclude` | `[]` | Filter for auto discovery. In the editor, type words separated by commas ("Leave out devices with these words in their name"): any discovered sensor whose name or id contains one is left out, whatever the case. An `exclude` entry that is a full entity id (what the editor writes) matches only that sensor; any other text matches part of an entity id or name. |
+| `exclude` / `max_auto` | `[]` / `6` | Filters for auto discovery |
 | `auto_hold` | `120` | Seconds a ring device stays visible after going idle |
 | `slot_hold_minutes` | `30` | Minutes an idle ring device keeps its position. After that its spot is released and the others close up (same order, same colours) |
-| `labels` | | Override text: `house`, `grid`, `battery`, `solar`, `to_house`, `to_battery`, `unknown`, `low_demand`. Defaults follow the Home Assistant language (en, fr, de, es, nl, it, pt; machine-written) |
+| `labels` | | Override text: `house`, `grid`, `battery`, `solar`, `to_house`, `to_battery`. Defaults follow the Home Assistant language (en, fr, de, es, nl, it, pt; machine-written) |
 | `hide_below` | `5` | Ring loads only: W below which a load counts as idle (its wire stops and it auto-hides) |
 | `flow_min` | `5` | W below which the grid, battery and solar wires and readouts count as idle |
-| `grouping` | `false` | Gather loads into groups by area or label. Each group is one node showing the combined power; click it to see its members |
-| `group_by` | `area` | `area` (the entity's area, else its device's) or `label` (several labels: the first alphabetically, or the first listed in `group_labels`) |
-| `group_labels` | | With `group_by: label`, only use these labels (ids or names) |
-| `group_expand` | `popup` | `popup`: a panel over the card lists every member. `inline`: the members appear as nodes wired to the group |
-| `group_timeout` | `20` | Seconds before an opened group closes itself. `0` keeps it open until you click the group (or the dimmed background) again |
-| `group_ungrouped` | `ring` | Loads with no area or label: `ring` leaves them as they are, `other` collects them into an "Other" group |
-| `group_min` | `2` | A group needs at least this many loads, otherwise they stay individual |
 | `speed` / `pulse_spacing` | `1` / `26` | Pulse speed multiplier / spacing (px) |
 | `colors` | | `grid`, `battery`, `solar`, `charge_shimmer`, `battery_fill` |
 
 Devices not marked `source: grid` or `always_show` hide automatically when idle.
-
-## Groups
-
-With `grouping: true` loads are collected by Home Assistant area (default) or label. A group node has a double border and a
-count badge; its reading is the sum of its members. Click it to open the members: with `group_expand: popup` a panel lists
-all of them (idle ones dimmed), with `inline` they fan out around the group, wired to it. A thin bar across the top shows the
-time left before it closes itself (`group_timeout`); hovering or clicking a member restarts it. Grid-fed (`source: grid`)
-loads are never grouped.
-
-Loads below `hide_below` are not listed individually when a group opens (with at least two of them; a single one is shown as it is). They sit behind one **Low demand** tile that shows how many
-they are and their combined power. Click it to expand them the same way (a panel with a back arrow, or a second fan of nodes
-in `inline` mode); click it again to fold them away. A load moves between the tile and the list as it crosses the threshold. A group is shown while any member is active and keeps its ring position like any other load.
 
 ## Licence
 MIT
@@ -158,9 +105,7 @@ is taken off the grid share of that charge.
 
 The ring holds up to 19 loads (7 inner, 12 outer). Each load keeps its position and colour; when one goes idle its spot is
 held for `slot_hold_minutes` before the ring closes up. If more loads are active than fit, the ones with the highest
-recent average power (the last ~5 minutes) keep their own nodes and the rest gather into one **Other** node showing how many
-there are and their combined power. Click it to open a pop-up listing them. A load that is clearly busier takes a spot from
-the quietest one, which moves into Other. Loads that are always shown or fed from grid directly are never moved. Positions
-are remembered while the page is open, not across reloads. (`max_auto` has been removed; it is ignored if still in your YAML.)
+recent average power get the spots (and, when first placed, the inner ring). Positions are remembered while the page is
+open, not across reloads. Raise `max_auto` if you use `auto_discover` with many sensors.
 
 In sections dashboards the card now defaults to full width.
