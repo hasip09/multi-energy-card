@@ -103,6 +103,7 @@ devices:
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
 | `kw_decimals` | `1` | Decimal places for readings of 1 kW or more: `1` (1.2 kW) or `2` (1.23 kW) |
+| `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions, so a card twice as wide is twice as tall. `1` = never enlarge beyond the natural size |
 | `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
 | `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
 | `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |

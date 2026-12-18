@@ -596,7 +596,8 @@ class EnergyHubCard extends HTMLElement {
       auto_hold: 120, // seconds a ring device stays visible after it stops drawing
       exclude: [],
       speed: 1, // pulse speed multiplier
-      pulse_spacing: 26, // px between pulses
+      pulse_spacing: 26, // px between pulses (at the card's natural size)
+      max_scale: 3, // the card may grow up to this many times its natural size on a wide screen (1 = never)
       inverter_limit: 11000, // W: maximum inverter / battery output; the battery outline is fully red at this discharge
       phases: 1, // 1 or 3: without grid_current, amps = grid W / (grid_voltage x phases)
       battery_scale: 'large', // tiny | small | medium | large
@@ -691,16 +692,16 @@ class EnergyHubCard extends HTMLElement {
           .title{font-size:1.1em;font-weight:500;padding:6px 6px 0}
           .stage{position:relative;width:100%}
           .stage > svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-          .node{position:absolute;box-sizing:border-box;border-radius:50%;border:3px solid var(--c);
+          .node{position:absolute;box-sizing:border-box;border-radius:50%;border:calc(3px * var(--k,1)) solid var(--c);
                 display:flex;flex-direction:column;align-items:center;justify-content:center;
                 background:var(--ha-card-background,var(--card-background-color,#1c1c1c));
                 cursor:pointer;text-align:center;line-height:1.15;
                 transition:border-color .5s,box-shadow .5s,opacity .5s}
-          .node.home{border-width:4px;border-color:transparent;cursor:default}
-          .node.home .src{position:absolute;left:-4px;top:-4px;overflow:visible;pointer-events:none}
-          .node.home .src circle{fill:none;stroke-width:4;transition:stroke-dasharray .8s,stroke-dashoffset .8s}
+          .node.home{border-width:calc(4px * var(--k,1));border-color:transparent;cursor:default}
+          .node.home .src{position:absolute;left:calc(-4px * var(--k,1));top:calc(-4px * var(--k,1));overflow:visible;pointer-events:none}
+          .node.home .src circle{fill:none;stroke-width:calc(4px * var(--k,1));transition:stroke-dasharray .8s,stroke-dashoffset .8s}
           .node.idle{opacity:.5}
-          .node.on{box-shadow:0 0 var(--ng,14px) var(--ngs,-2px) var(--c)}
+          .node.on{box-shadow:0 0 calc(var(--ng,14px) * var(--k,1)) calc(var(--ngs,-2px) * var(--k,1)) var(--c)}
           .node ha-icon{--mdc-icon-size:var(--isz,22px);display:flex;color:var(--primary-text-color)}
           .node .val,.node .val2{font-size:var(--fsz,12.5px);font-weight:600;color:var(--primary-text-color);white-space:nowrap}
           .node .sub,.node .top{font-size:calc(var(--fsz,12.5px) - 2px);color:var(--secondary-text-color);white-space:nowrap}
@@ -727,13 +728,13 @@ class EnergyHubCard extends HTMLElement {
           .node.solar .val{margin-top:3px;font-size:calc(var(--fsz,12.5px)*1.3)}
           .batt{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;cursor:pointer;
                 --bc:#3ddc3a;--gl:6px;--cd:2.4s}
-          .batt .nub{box-sizing:border-box;flex:none;width:36%;height:var(--nh,10px);border:3px solid var(--bc);border-bottom:0;
+          .batt .nub{box-sizing:border-box;flex:none;width:36%;height:var(--nh,10px);border:calc(3px * var(--k,1)) solid var(--bc);border-bottom:0;
                      border-radius:5px 5px 0 0;margin-bottom:-3px;position:relative;z-index:1;
                      background:var(--ha-card-background,var(--card-background-color,#1c1c1c));
-                     box-shadow:0 0 var(--gl) var(--bc);transition:border-color .6s,box-shadow .6s}
-          .batt .body{box-sizing:border-box;position:relative;flex:1;width:100%;border:3px solid var(--bc);border-radius:12px;
+                     box-shadow:0 0 calc(var(--gl) * var(--k,1)) var(--bc);transition:border-color .6s,box-shadow .6s}
+          .batt .body{box-sizing:border-box;position:relative;flex:1;width:100%;border:calc(3px * var(--k,1)) solid var(--bc);border-radius:12px;
                       background:var(--ha-card-background,var(--card-background-color,#1c1c1c));
-                      box-shadow:0 0 var(--gl) var(--bc),inset 0 0 calc(var(--gl) * .5) -2px var(--bc);
+                      box-shadow:0 0 calc(var(--gl) * var(--k,1)) var(--bc),inset 0 0 calc(var(--gl) * .5 * var(--k,1)) -2px var(--bc);
                       transition:border-color .6s,box-shadow .6s}
           .batt .fillwrap{position:absolute;inset:4px;border-radius:7px;overflow:hidden}
           .batt .fill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--fc,#00bb44);transition:height 1s,background-color .8s;overflow:hidden}
@@ -757,7 +758,7 @@ class EnergyHubCard extends HTMLElement {
                          flex-direction:column-reverse;color:var(--primary-text-color);text-shadow:none}
           .batt.cap .kw{font-size:var(--fsz,12.5px);font-weight:600}
           .batt.cap .pct{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:400;color:var(--secondary-text-color)}
-          .node.grp{border-style:double;border-width:4px}
+          .node.grp{border-style:double;border-width:calc(4px * var(--k,1))}
           .node .bdg{position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
                      background:var(--c);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;
                      text-shadow:0 1px 2px rgba(0,0,0,.5);pointer-events:none}
@@ -1285,7 +1286,10 @@ class EnergyHubCard extends HTMLElement {
     const hasSolar = !!(c.solar || c.solar_battery);
     const hasSB = !!(c.solar_battery && hasBat);
     let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB);
-    const u = Math.max(0.45, Math.min(1, W / L.needW)); // the card shrinks to fit narrow screens, down to this limit
+    // The layout scales with the card width so its proportions never change: smaller down to 0.45, larger up to `max_scale`
+    // (the height grows with it). `max_scale: 1` stops it growing beyond its natural size.
+    const u = Math.max(0.45, Math.min(Math.max(1, Number(c.max_scale) || 3), W / L.needW));
+    this._k = Math.max(1, u); // sizes that are fixed in pixels (lines, borders, glows, pulses) grow with it
     if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB);
     const { D, r, hr, rg, pw, pTop, pBot, bw, bh, by0, by1, xc, nb, multi, Wb, busT, busB } = L;
     const sx = L.ox + Math.max(0, (W - L.needW) / 2); // hub x
@@ -1315,6 +1319,7 @@ class EnergyHubCard extends HTMLElement {
     this._svg.setAttribute('preserveAspectRatio', 'none');
     this._stage.style.setProperty('--fsz', Math.max(8.5, 12.5 * u).toFixed(1) + 'px');
     this._stage.style.setProperty('--isz', Math.max(14, 22 * u).toFixed(1) + 'px');
+    this._stage.style.setProperty('--k', this._k.toFixed(3));
 
     const col = c.colors;
 
@@ -1516,22 +1521,23 @@ class EnergyHubCard extends HTMLElement {
     path.setAttribute('d', d);
     path.setAttribute('class', 'w');
     path.setAttribute('fill', 'none');
-    path.setAttribute('stroke-width', '2');
+    const k = this._k || 1;
+    path.setAttribute('stroke-width', (2 * k).toFixed(2));
     path.setAttribute('stroke-linecap', 'round');
     path.setAttribute('stroke-linejoin', 'round');
     path.setAttribute('stroke', 'var(--divider-color,#555)');
     path.setAttribute('opacity', '0.6');
     this._gw.appendChild(path);
     const len = Math.max(1, path.getTotalLength());
-    const n = Math.max(1, Math.round(len / this._c.pulse_spacing));
+    const n = Math.max(1, Math.round(len / (this._c.pulse_spacing * k)));
     const g = document.createElementNS(SVGNS, 'g');
     g.style.display = 'none';
     const dots = [];
     for (let i = 0; i < n; i++) {
       const dot = document.createElementNS(SVGNS, 'circle');
-      dot.setAttribute('r', '3');
+      dot.setAttribute('r', (3 * k).toFixed(2));
       dot.setAttribute('stroke-opacity', '0.3');
-      dot.setAttribute('stroke-width', '5');
+      dot.setAttribute('stroke-width', (5 * k).toFixed(2));
       g.appendChild(dot);
       dots.push(dot);
     }
@@ -1582,7 +1588,7 @@ class EnergyHubCard extends HTMLElement {
         const ci = document.createElementNS(ns, 'circle');
         ci.setAttribute('cx', sz / 2);
         ci.setAttribute('cy', sz / 2);
-        ci.setAttribute('r', sz / 2 - 2);
+        ci.setAttribute('r', sz / 2 - 2 * (this._k || 1)); // the middle of the hub's border
         ci.setAttribute('pathLength', '100');
         ci.setAttribute('stroke', colr);
         ci.setAttribute('transform', `rotate(-90 ${sz / 2} ${sz / 2})`);
@@ -2191,7 +2197,7 @@ class EnergyHubCard extends HTMLElement {
     w.active = active;
     w.dir = flow >= 0 ? 1 : -1;
     // pulse speed grows with power: ~29 px/s at 100 W, ~65 at 1 kW, ~160 at 8 kW
-    w.speed = active && !reduce ? c.speed * (12 + 52.5 * Math.sqrt(a / 1000)) : 0;
+    w.speed = active && !reduce ? (this._k || 1) * c.speed * (12 + 52.5 * Math.sqrt(a / 1000)) : 0;
     w.g.style.display = active ? '' : 'none';
     const r = 2.5 + Math.min(1.8, a / 6000);
     const mixKey = mix.map((m) => m[1] + m[0].toFixed(2)).join(',') + '|' + r.toFixed(1);
@@ -2201,7 +2207,7 @@ class EnergyHubCard extends HTMLElement {
         const colr = ehcColorAt(mix, (i + 0.5) / w.n);
         dot.setAttribute('fill', colr);
         dot.setAttribute('stroke', colr);
-        dot.setAttribute('r', r.toFixed(1));
+        dot.setAttribute('r', (r * (this._k || 1)).toFixed(1));
       });
     }
     w.path.setAttribute('stroke', active ? mix.reduce((x, y) => (y[0] > x[0] ? y : x))[1] : 'var(--divider-color,#555)');
@@ -2338,6 +2344,7 @@ const EHC_TAB_DISPLAY = [
   { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
   { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
   { name: 'kw_decimals', selector: EHC_NUM(1, 2, '', 1) },
+  { name: 'max_scale', selector: EHC_NUM(1, 5, '', 0.5) },
   { name: 'flow_min', selector: EHC_NUM(0, 500, 'W') },
   { name: 'device_glow_max', selector: EHC_NUM(100, 20000, 'W', 100) },
   { name: 'speed', selector: EHC_NUM(0.1, 5, '', 0.1) },
@@ -2345,12 +2352,12 @@ const EHC_TAB_DISPLAY = [
 const EHC_TAB_LABELS = EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const EHC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const EHC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, max_scale: 3, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
 const EHC_EDITOR_LABELS = {
-  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
+  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', max_scale: 'Maximum enlargement on wide cards (1 = never enlarge)', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_limit: 'Max discharge (W; blank = inverter limit)',
