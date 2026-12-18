@@ -5,6 +5,10 @@ running along each wire at a speed that follows the power flowing.
 
 ![Preview with solar feeding the battery](images/preview.png)
 
+Two batteries side by side with the solar generating (up to three are supported, see [Several batteries](#several-batteries)):
+
+![Two batteries with solar generating](images/dual-battery.png)
+
 Without `solar_battery` the layout puts the car charger above the pylon and the battery at the bottom:
 
 ![Preview without solar_battery](images/preview-no-solar-battery.png)
@@ -33,6 +37,8 @@ See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented c
 
 Click the pylon to see how much you imported from and exported to the grid over any period. Enter a start and end (or use Today / Last 24 h / Last 7 days) and the pop-up shows a line chart of the grid power with the two totals in kWh. Close it with the Close button or Esc.
 
+![Grid import and export history pop-up](images/grid-history.png)
+
 The totals come from the recorded history of your grid sensor: each reading is held until the next one and the power is integrated over time (import is the positive part, export the negative part, after `grid_invert`). Ranges over 7 days use Home Assistant's long-term hourly statistics instead, where import and export are netted within each hour, so they read slightly lower than a power-based figure over short ranges. Home Assistant only keeps detailed history for 10 days by default (the recorder's `purge_keep_days`), and the grid sensor needs a `state_class` for long-term statistics to exist.
 
 ## Several batteries
@@ -57,6 +63,10 @@ batteries:
 The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. Direct solar input is set per battery: `solar_battery` at the top level is battery 1's, and each entry of `batteries` can have its own. The card adds them up for the one combined solar-to-battery wire, so a unit with no panels simply leaves it out. Pack charging alone doesn't say where the power came from (a battery can also charge from the house AC), so point `solar_battery` at the sensor that measures the panels' direct input, not the pack charge. In the visual editor the extra batteries are on the Power tab. They take part in `column_order` like a single battery.
 
 ## Configuring
+
+The visual editor has tabs for Power, Devices, Groups, Display and Labels:
+
+![The visual editor tabs](images/editor.png)
 
 Add the card from the dashboard editor and use the visual editor. It has five tabs: **Power** (grid, battery and solar sensors), **Devices**, **Groups** (greyed out until grouping is on, with a preview of the groups your devices fall into), **Display** (thresholds and timings) and **Labels** (text overrides). The **Devices** tab lists
 every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
@@ -159,9 +169,18 @@ all of them (idle ones dimmed), with `inline` they fan out around the group, wir
 time left before it closes itself (`group_timeout`); hovering or clicking a member restarts it. Grid-fed (`source: grid`)
 loads are never grouped.
 
+![Grouped loads with the Kitchen group opened](images/grouping.png)
+
 Loads below `hide_below` are not listed individually when a group opens (with at least two of them; a single one is shown as it is). They sit behind one **Low demand** tile that shows how many
 they are and their combined power. Click it to expand them the same way (a panel with a back arrow, or a second fan of nodes
 in `inline` mode); click it again to fold them away. A load moves between the tile and the list as it crosses the threshold. A group is shown while any member is active and keeps its ring position like any other load.
+
+## Thanks
+
+- [@frankkopp](https://github.com/frankkopp) contributed the column order, house position and tiny battery options ([PR #2](https://github.com/jontntam-creator/energy-hub-card/pull/2)), which now work together with several batteries.
+- [@k69sknk](https://github.com/k69sknk) tested the several-batteries build on a two-battery system and shared their own implementation in [issue #4](https://github.com/jontntam-creator/energy-hub-card/issues/4). The per-battery solar input comes from their findings.
+
+Thanks to both for the contributions and the suggestions.
 
 ## Licence
 MIT
