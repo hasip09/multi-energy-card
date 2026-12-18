@@ -53,7 +53,7 @@ batteries:
     inverter_limit: 3000   # optional; defaults to the top-level inverter_limit
 ```
 
-The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. In the visual editor the extra batteries are on the Power tab.
+The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. In the visual editor the extra batteries are on the Power tab. They take part in `column_order` like a single battery.
 
 ## Configuring
 
@@ -106,7 +106,9 @@ devices:
 | `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
 | `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
 | `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |
-| `battery_scale` | `large` | `small` (as wide as a load circle), `medium` or `large` |
+| `battery_scale` | `large` | `tiny` (about the size of the pylon; power and state of charge underneath, like the grid reading; with several batteries it becomes `small`), `small` (as wide as a load circle), `medium` or `large` |
+| `house_position` | `grid` | `grid`: the house sits level with the grid pylon. `auto`: the house moves up or down so the card is as short as possible (the grid wire may tilt) |
+| `column_order` | auto | Left column, top to bottom: any order of `solar`, `battery`, `grid` (list or comma-separated). Default `solar, battery, grid` with `solar_battery`, else `solar, grid, battery`. Cables between parts that are not neighbours run down the left of the column |
 | `inverter_limit` | `11000` | W at which the battery outline is fully red (`battery_max_power` still works) |
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
@@ -154,6 +156,20 @@ The house hub is supplied by the grid, the battery and (if configured) solar. Th
 devices and battery charging come straight off the grid. House load = grid - grid-fed loads - battery charge + solar +
 battery discharge. Set the battery charge sensor to the battery's total charge power; anything `solar_battery` supplies
 is taken off the grid share of that charge.
+
+## Layout
+
+By default the house sits level with the grid pylon. With `house_position: auto` the house moves up or down until the
+left column (solar, battery, grid and any grid-fed loads) and the ring of loads overlap best, so the card is as short
+as possible; the grid wire only tilts when that saves height. Either way the column sits far enough left that the grid
+and battery wires stay shallow. `column_order` sets the column's order, and `battery_scale: tiny` shrinks the battery to
+about the size of the pylon. All three are in the visual editor (Display tab, and Battery size on the Power tab).
+
+`column_order` works with several batteries too: the row of batteries is one block in the column, with a bus above and
+below it. Cables from a neighbouring block join the bus on that side; cables from a block that is not a neighbour run down
+the left lane to the end of the bus on their side. The cable to the house leaves from the bus nearer the hub. `tiny` is for
+a single battery; with several it is drawn as `small`. On a very narrow card (about 380 px or less) the orders that put solar
+in the middle of the column (`battery, solar, grid` and `grid, solar, battery`) can run slightly past the edge.
 
 ## Ring positions and capacity
 
