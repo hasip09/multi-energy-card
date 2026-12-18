@@ -94,7 +94,7 @@ const ehcSplitLabel = (n, maxLines = 2) => {
   return r.lines.join('\n');
 };
 
-const ehcFmt = (w) => (Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(1) + ' kW' : Math.round(Math.abs(w)) + ' W');
+const ehcFmt = (w, d = 1) => (Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(d) + ' kW' : Math.round(Math.abs(w)) + ' W');
 
 const ehcBatteryIcon = (soc, charging) => {
   if (isNaN(soc)) return charging ? 'mdi:battery-charging' : 'mdi:battery';
@@ -525,7 +525,7 @@ class EhcGridHistory {
       if (v == null || x < pl || x > W - pr) return (this.tip.style.display = cur.style.display = 'none');
       cur.setAttribute('x1', X(b)); cur.setAttribute('x2', X(b)); cur.style.display = '';
       const t = new Date(s + (b + 0.5) * span);
-      this.tip.textContent = `${t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${ehcFmt(Math.abs(v))} ${v >= 0 ? 'import' : 'export'}`;
+      this.tip.textContent = `${t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${this.card._fmt(Math.abs(v))} ${v >= 0 ? 'import' : 'export'}`;
       this.tip.style.display = 'block';
       const tx = (X(b) / W) * rect.width;
       this.tip.style.left = Math.min(rect.width - this.tip.offsetWidth - 4, Math.max(4, tx + 8)) + 'px';
@@ -565,6 +565,7 @@ class EnergyHubCard extends HTMLElement {
       hide_below: 5, // W: loads in the ring below this count as idle (hidden after `auto_hold`, wire stops)
       flow_min: 5, // W: the grid, battery and solar wires and readouts count as idle below this
       grid_invert: false, // true if your grid sensor is + for export
+      kw_decimals: 1, // decimal places for readings of 1 kW or more (1 or 2)
       grid_history: true, // clicking the pylon opens the import / export history; false opens the sensor's details instead
       battery_invert: false, // only used with the single signed `battery` fallback sensor
       devices: [],
@@ -614,6 +615,11 @@ class EnergyHubCard extends HTMLElement {
   // sections view: take the full width by default
   getGridOptions() {
     return { columns: 'full', rows: 'auto', min_columns: 6 };
+  }
+
+  // readings: watts below 1 kW, otherwise kW with `kw_decimals` (1 or 2) decimal places
+  _fmt(w) {
+    return ehcFmt(w, Number(this._c.kw_decimals) === 2 ? 2 : 1);
   }
 
   _t(key) {
@@ -1671,8 +1677,8 @@ class EnergyHubCard extends HTMLElement {
       }
       sn.el.classList.toggle('on', tot >= thr);
       sn.el.classList.toggle('idle', tot < thr);
-      this._node('solh', { val: ehcFmt(S), valColor: S >= thr ? col.solar : '', sub: c.solar_battery ? this._t('to_house') : this._t('solar'), active: S >= thr });
-      this._node('solb', { val: ehcFmt(SB), valColor: SB >= thr ? col.solar : '', sub: this._t('to_battery'), active: SB >= thr });
+      this._node('solh', { val: this._fmt(S), valColor: S >= thr ? col.solar : '', sub: c.solar_battery ? this._t('to_house') : this._t('solar'), active: S >= thr });
+      this._node('solb', { val: this._fmt(SB), valColor: SB >= thr ? col.solar : '', sub: this._t('to_battery'), active: SB >= thr });
     }
     const hn = this._nodes.get('home');
     if (hn && hn.segs) {
@@ -1686,9 +1692,9 @@ class EnergyHubCard extends HTMLElement {
         at += len;
       });
     }
-    this._node('home', { val: ehcFmt(hubLoad), sub: this._t('house'), active: true, color: hubColor });
+    this._node('home', { val: this._fmt(hubLoad), sub: this._t('house'), active: true, color: hubColor });
     this._node('grid', {
-      val: (G >= thr ? '→ ' : G <= -thr ? '← ' : '') + ehcFmt(G),
+      val: (G >= thr ? '→ ' : G <= -thr ? '← ' : '') + this._fmt(G),
       sub: this._t('grid'),
       color: gridColor,
       active: Math.abs(G) >= thr,
@@ -1707,14 +1713,14 @@ class EnergyHubCard extends HTMLElement {
         color: `hsl(${Math.round(120 * (1 - f))} 90% 50%)`,
         glow: 6 + 16 * f,
         charging,
-        kw: charging ? '↓ ' + ehcFmt(x.chg) : x.dis >= thr ? '↑ ' + ehcFmt(x.dis) : '0 W',
+        kw: charging ? '↓ ' + this._fmt(x.chg) : x.dis >= thr ? '↑ ' + this._fmt(x.dis) : '0 W',
         cd: 2.4 - 1.6 * f, // charging sweep gets faster with the charge rate
       });
     });
     devs.forEach((d, i) => {
       // background glow grows with power up to `device_glow_max`
       const f = Math.min(1, ws[i] / (c.device_glow_max > 0 ? c.device_glow_max : 2000));
-      this._node('d:' + d.entity, { val: ehcFmt(ws[i]), active: ws[i] >= dthr, glow: d.pin ? null : { blur: 4 + 30 * f, spread: -2 + 6 * f }, badge: d.isGroup ? d.members.length : undefined });
+      this._node('d:' + d.entity, { val: this._fmt(ws[i]), active: ws[i] >= dthr, glow: d.pin ? null : { blur: 4 + 30 * f, spread: -2 + 6 * f }, badge: d.isGroup ? d.members.length : undefined });
     });
     this._mix = mix;
     this._dthr = dthr;
@@ -2023,18 +2029,18 @@ class EnergyHubCard extends HTMLElement {
       this._xRows.forEach((r) => {
         const w = r.low ? lowW : Math.max(0, ehcWatts(h, r.entity) || 0);
         const g = glow(w);
-        r.val.textContent = ehcFmt(w);
+        r.val.textContent = this._fmt(w);
         r.el.classList.toggle('idle', w < dthr);
         r.el.classList.toggle('on', w >= dthr);
         r.el.style.setProperty('--ng', g.blur.toFixed(1) + 'px');
         r.el.style.setProperty('--ngs', g.spread.toFixed(1) + 'px');
       });
-      if (this._xHead) this._xHead.textContent = ehcFmt(this._low ? lowW : this._w(h, this._open));
+      if (this._xHead) this._xHead.textContent = this._fmt(this._low ? lowW : this._w(h, this._open));
     }
     this._xKeys.forEach((k) => {
       const isLow = k === 'x:__low';
       const w = isLow ? lowW : Math.max(0, ehcWatts(h, k.slice(2)) || 0);
-      this._node(k, { val: ehcFmt(w), active: w >= dthr, glow: glow(w), badge: isLow ? this._xLowIds.length : undefined });
+      this._node(k, { val: this._fmt(w), active: w >= dthr, glow: glow(w), badge: isLow ? this._xLowIds.length : undefined });
       this._flow(k, w, mix, dthr);
     });
   }
@@ -2226,6 +2232,7 @@ const EHC_TAB_DISPLAY = [
   { name: 'auto_hold', selector: EHC_NUM(0, 3600, 's') },
   { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
   { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
+  { name: 'kw_decimals', selector: EHC_NUM(1, 2, '', 1) },
   { name: 'flow_min', selector: EHC_NUM(0, 500, 'W') },
   { name: 'device_glow_max', selector: EHC_NUM(100, 20000, 'W', 100) },
   { name: 'speed', selector: EHC_NUM(0.1, 5, '', 0.1) },
@@ -2233,12 +2240,12 @@ const EHC_TAB_DISPLAY = [
 const EHC_TAB_LABELS = EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const EHC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const EHC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, grid_history: true, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
 const EHC_EDITOR_LABELS = {
-  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', fuse_rating: 'Incoming fuse rating',
+  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_limit: 'Max discharge (W; blank = inverter limit)',
