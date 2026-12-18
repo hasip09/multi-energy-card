@@ -39,6 +39,16 @@ const EHC_FILL_STOPS = [
 const EHC_PALETTE = ['#e86bbd', '#c9d046', '#b45fe0', '#35c0b3', '#ff8a65', '#7fb4ff', '#a5d6a7', '#ffd54f', '#e57373', '#4fc3f7', '#aed581', '#ba68c8'];
 const SVGNS = 'http://www.w3.org/2000/svg';
 
+const ehcUnitMul = (hass, id) => {
+  const u = String((hass.states[id] && hass.states[id].attributes.unit_of_measurement) || '').toLowerCase();
+  return u === 'kw' ? 1000 : u === 'mw' ? 1e6 : 1;
+};
+// a round step (1, 2 or 5 x 10^n) for axis ticks
+const ehcNice = (raw) => {
+  const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+};
 const ehcWatts = (hass, id) => {
   const s = id && hass.states[id];
   if (!s) return null;
@@ -197,7 +207,7 @@ const ehcPylonSvg = () => {
 const c0 = (c) => [c.battery_scale, !!c.solar, !!c.solar_battery].join(','); // config that changes the geometry
 // Built-in label translations, picked from the Home Assistant language (machine-written: override any of them with `labels:`)
 const EHC_I18N = {
-  en: { house: 'House', grid: 'Grid', battery: 'Battery', solar: 'Solar', to_house: 'to house', to_battery: 'to battery', other: 'Other', unknown: 'Unknown', low_demand: 'Low demand' },
+  en: { hist_title: 'Grid import / export', imported: 'Imported', exported: 'Exported', hist_start: 'Start', hist_end: 'End', close: 'Close', hist_24h: 'Last 24 h', hist_7d: 'Last 7 days', hist_today: 'Today', sensor_details: 'Sensor details', loading: 'Loading…', no_data: 'No history was found for this range', bad_range: 'The end must be after the start', house: 'House', grid: 'Grid', battery: 'Battery', solar: 'Solar', to_house: 'to house', to_battery: 'to battery', other: 'Other', unknown: 'Unknown', low_demand: 'Low demand' },
   fr: { house: 'Maison', grid: 'Réseau', battery: 'Batterie', solar: 'Solaire', to_house: 'vers maison', to_battery: 'vers batterie', other: 'Autres', unknown: 'Inconnu', low_demand: 'Faible conso' },
   de: { house: 'Haus', grid: 'Netz', battery: 'Batterie', solar: 'Solar', to_house: 'zum Haus', to_battery: 'zur Batterie', other: 'Sonstige', unknown: 'Unbekannt', low_demand: 'Geringer Bedarf' },
   es: { house: 'Casa', grid: 'Red', battery: 'Batería', solar: 'Solar', to_house: 'a la casa', to_battery: 'a la batería', other: 'Otros', unknown: 'Desconocido', low_demand: 'Baja demanda' },
@@ -207,6 +217,324 @@ const EHC_I18N = {
 };
 const EHC_RING_MAX = 19; // 7 inner + 12 outer positions
 const EHC_BATTERY_SIZES = { small: [76, 125], medium: [94, 154], large: [112, 184] }; // px at full scale
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Grid history pop-up: pick a start and end, see the grid power over that time and the energy imported and exported.
+// Short ranges use the recorder history of the grid sensor (every change); ranges over a week use the long-term hourly
+// statistics. The totals are the power integrated over time (each reading held until the next one).
+class EhcGridHistory {
+  constructor(card) {
+    this.card = card;
+    this._tok = 0;
+    this._pts = [];
+    const c = card._c;
+    const col = c.colors;
+    const t = (k) => card._t(k);
+    this.t = t;
+    this.host = document.createElement('div');
+    const r = this.host.attachShadow({ mode: 'open' });
+    r.innerHTML = `
+      <style>
+        :host{all:initial}
+        *{box-sizing:border-box}
+        .ov{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px;
+            font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif);color:var(--primary-text-color,#e1e1e1);color-scheme:light dark}
+        .dlg{width:min(100%,780px);max-height:100%;overflow:auto;background:var(--card-background-color,#1c1c1c);border:2px solid ${col.grid};border-radius:16px;
+             padding:14px 16px 16px;box-shadow:0 10px 36px rgba(0,0,0,.5)}
+        .hd{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+        .tt{flex:1;font-size:1.15em;font-weight:600;min-width:0}
+        button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px;padding:5px 12px}
+        button:hover{background:var(--secondary-background-color,#333)}
+        button.x{font-weight:600;border-color:${col.grid}}
+        .rng{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+        label{display:flex;flex-direction:column;gap:3px;font-size:.8em;color:var(--secondary-text-color,#aaa)}
+        input{font:inherit;color:var(--primary-text-color,#e1e1e1);background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px;padding:5px 8px}
+        .pre{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+        .sum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+        .sm{border:1px solid var(--divider-color,#555);border-radius:12px;padding:8px 12px;border-left-width:5px}
+        .sm .v{font-size:1.7em;font-weight:700;line-height:1.2}
+        .sm .l{font-size:.85em;color:var(--secondary-text-color,#aaa)}
+        .im{border-left-color:${col.grid}}.im .v{color:${col.grid}}
+        .ex{border-left-color:${col.battery}}.ex .v{color:${col.battery}}
+        .ch{position:relative;height:260px;border:1px solid var(--divider-color,#444);border-radius:12px;overflow:hidden}
+        .ch svg{position:absolute;inset:0;width:100%;height:100%}
+        .tip{position:absolute;pointer-events:none;background:var(--card-background-color,#222);border:1px solid var(--divider-color,#666);border-radius:6px;
+             padding:3px 7px;font-size:.8em;white-space:nowrap;display:none}
+        .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color,#aaa);text-align:center;padding:10px}
+        .nt{margin-top:8px;font-size:.8em;color:var(--secondary-text-color,#aaa)}
+        text{fill:var(--secondary-text-color,#aaa);font-size:11px;font-family:inherit}
+      </style>
+      <div class="ov"><div class="dlg" role="dialog" aria-modal="true">
+        <div class="hd"><span class="tt"></span><button class="det" type="button"></button><button class="x" type="button"></button></div>
+        <div class="rng">
+          <label><span class="ls"></span><input class="s" type="datetime-local"></label>
+          <label><span class="le"></span><input class="e" type="datetime-local"></label>
+          <div class="pre"><button type="button" data-p="today"></button><button type="button" data-p="24"></button><button type="button" data-p="168"></button></div>
+        </div>
+        <div class="sum">
+          <div class="sm im"><div class="v">–</div><div class="l"></div></div>
+          <div class="sm ex"><div class="v">–</div><div class="l"></div></div>
+        </div>
+        <div class="ch"><svg></svg><div class="tip"></div><div class="msg"></div></div>
+        <div class="nt"></div>
+      </div></div>`;
+    document.body.appendChild(this.host);
+    this.r = r;
+    const q = (x) => r.querySelector(x);
+    q('.tt').textContent = (c.title ? c.title + ' · ' : '') + t('hist_title');
+    q('.det').textContent = t('sensor_details');
+    q('.x').textContent = t('close');
+    q('.ls').textContent = t('hist_start');
+    q('.le').textContent = t('hist_end');
+    q('[data-p=today]').textContent = t('hist_today');
+    q('[data-p="24"]').textContent = t('hist_24h');
+    q('[data-p="168"]').textContent = t('hist_7d');
+    q('.im .l').textContent = t('imported') + ' (kWh)';
+    q('.ex .l').textContent = t('exported') + ' (kWh)';
+    this.iv = q('.im .v');
+    this.ev = q('.ex .v');
+    this.sEl = q('.s');
+    this.eEl = q('.e');
+    this.msg = q('.msg');
+    this.svg = q('svg');
+    this.tip = q('.tip');
+    this.nt = q('.nt');
+    q('.x').addEventListener('click', () => this.close());
+    q('.det').addEventListener('click', () => {
+      this.close();
+      card.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: c.grid } }));
+    });
+    this._key = (e) => e.key === 'Escape' && this.close();
+    document.addEventListener('keydown', this._key, true);
+    r.querySelectorAll('.pre button').forEach((b) =>
+      b.addEventListener('click', () => {
+        const now = Date.now();
+        const p = b.dataset.p;
+        const st = p === 'today' ? new Date(new Date().setHours(0, 0, 0, 0)).getTime() : now - Number(p) * 3.6e6;
+        this._set(st, now);
+        this._apply();
+      })
+    );
+    let tm = 0;
+    const go = () => {
+      clearTimeout(tm);
+      tm = setTimeout(() => this._apply(), 350);
+    };
+    this.sEl.addEventListener('change', go);
+    this.eEl.addEventListener('change', go);
+    this._ro = new ResizeObserver(() => this._pts.length && this._draw());
+    this._ro.observe(q('.ch'));
+    const rg = card._histRange || { s: Date.now() - 24 * 3.6e6, e: Date.now() };
+    this._set(rg.s, rg.e);
+    this._apply();
+    q('.x').focus();
+  }
+
+  close() {
+    document.removeEventListener('keydown', this._key, true);
+    this._ro.disconnect();
+    this._tok++;
+    this.host.remove();
+    if (this.card._hist === this) this.card._hist = null;
+  }
+
+  _set(s, e) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const f = (ms) => {
+      const d = new Date(ms);
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    this.sEl.value = f(s);
+    this.eEl.value = f(e);
+  }
+
+  _apply() {
+    const s = new Date(this.sEl.value).getTime();
+    const e = new Date(this.eEl.value).getTime();
+    if (isNaN(s) || isNaN(e) || e <= s) {
+      this._tok++;
+      this._pts = [];
+      this.svg.textContent = '';
+      this.iv.textContent = this.ev.textContent = '–';
+      this._say(this.t('bad_range'));
+      return;
+    }
+    this.card._histRange = { s, e };
+    this._load(s, e);
+  }
+
+  _say(text) {
+    this.msg.textContent = text || '';
+    this.msg.style.display = text ? 'flex' : 'none';
+  }
+
+  async _load(s, e) {
+    const tok = ++this._tok;
+    this._say(this.t('loading'));
+    let res;
+    try {
+      res = await this._fetch(s, e);
+    } catch (err) {
+      if (tok !== this._tok) return;
+      this._pts = [];
+      this.svg.textContent = '';
+      this.iv.textContent = this.ev.textContent = '–';
+      this._say(String((err && err.message) || err || 'Error'));
+      return;
+    }
+    if (tok !== this._tok) return;
+    this.s = s;
+    this.e = e;
+    // intervals [t0, t1, watts] clipped to the range
+    const iv = [];
+    res.pts.forEach((p, i) => {
+      const t0 = Math.max(p.t, s);
+      const t1 = Math.min(p.te != null ? p.te : i + 1 < res.pts.length ? res.pts[i + 1].t : e, e);
+      if (t1 > t0) iv.push([t0, t1, p.w]);
+    });
+    let imp = 0;
+    let exp = 0;
+    iv.forEach(([a, b, w]) => {
+      if (w == null) return;
+      const k = (w * (b - a)) / 3.6e9; // W x ms -> kWh
+      if (k > 0) imp += k;
+      else exp -= k;
+    });
+    this._pts = iv;
+    const fmt = (v) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
+    this.iv.textContent = iv.length ? fmt(imp) : '–';
+    this.ev.textContent = iv.length ? fmt(exp) : '–';
+    this.nt.textContent =
+      res.kind === 'stats'
+        ? 'Based on the long-term hourly averages of the grid sensor, so import and export are netted within each hour. Ranges over 7 days always use these.'
+        : 'Based on the recorded history of the grid sensor, each reading held until the next one.';
+    if (!iv.some((x) => x[2] != null)) {
+      this.svg.textContent = '';
+      this.iv.textContent = this.ev.textContent = '–';
+      return this._say(this.t('no_data'));
+    }
+    this._say('');
+    this._draw();
+  }
+
+  async _fetch(s, e) {
+    const h = this.card._hass;
+    const c = this.card._c;
+    const id = c.grid;
+    const mul = ehcUnitMul(h, id) * (c.grid_invert ? -1 : 1);
+    const num = (v) => {
+      const x = parseFloat(v);
+      return isNaN(x) ? null : x * mul;
+    };
+    if (e - s <= 7 * 864e5) {
+      try {
+        const r = await h.callWS({
+          type: 'history/history_during_period', start_time: new Date(s).toISOString(), end_time: new Date(e).toISOString(),
+          entity_ids: [id], include_start_time_state: true, significant_changes_only: false, minimal_response: true, no_attributes: true,
+        });
+        const pts = (r[id] || [])
+          .map((x) => ({ t: (x.lu != null ? x.lu : x.lc != null ? x.lc : Date.parse(x.last_updated) / 1000) * 1000, w: num(x.s != null ? x.s : x.state) }))
+          .sort((a, b) => a.t - b.t);
+        if (pts.length) return { kind: 'history', pts };
+      } catch (_) {
+        /* fall through to the long-term statistics */
+      }
+    }
+    const r = await h.callWS({
+      type: 'recorder/statistics_during_period', start_time: new Date(s).toISOString(), end_time: new Date(e).toISOString(),
+      statistic_ids: [id], period: e - s > 120 * 864e5 ? 'day' : 'hour', types: ['mean'],
+    });
+    const ms = (v) => (typeof v === 'number' ? v : Date.parse(v));
+    const pts = (r[id] || []).map((x) => ({ t: ms(x.start), te: ms(x.end), w: x.mean == null ? null : x.mean * mul })).sort((a, b) => a.t - b.t);
+    return { kind: 'stats', pts };
+  }
+
+  _draw() {
+    const box = this.svg.getBoundingClientRect();
+    const W = Math.max(280, box.width || 700);
+    const H = Math.max(150, box.height || 260);
+    const pl = 46, pr = 12, pt = 12, pb = 24;
+    const pw = W - pl - pr, ph = H - pt - pb;
+    const { s, e } = this;
+    const N = Math.max(2, Math.min(480, Math.round(pw / 2)));
+    const span = (e - s) / N;
+    const iv = this._pts;
+    const bw = [];
+    let j = 0;
+    for (let b = 0; b < N; b++) {
+      const a = s + b * span, z = a + span;
+      while (j < iv.length && iv[j][1] <= a) j++;
+      let sum = 0, tot = 0;
+      for (let k = j; k < iv.length && iv[k][0] < z; k++) {
+        if (iv[k][2] == null) continue;
+        const o = Math.min(z, iv[k][1]) - Math.max(a, iv[k][0]);
+        if (o > 0) { sum += iv[k][2] * o; tot += o; }
+      }
+      bw.push(tot > 0 ? sum / tot : null);
+    }
+    this._b = bw;
+    this._geo = { pl, pw, pt, ph, N, W, H };
+    const vals = bw.filter((v) => v != null);
+    let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    if (hi - lo < 100) hi = lo + 100;
+    const step = ehcNice((hi - lo) / 4);
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    const X = (b) => pl + ((b + 0.5) / N) * pw;
+    const Y = (v) => pt + ((hi - v) / (hi - lo)) * ph;
+    const zy = Y(0);
+    const kw = Math.max(Math.abs(lo), Math.abs(hi)) >= 1000;
+    const lab = (v) => (kw ? +(v / 1000).toFixed(2) : Math.round(v)) + (kw ? ' kW' : ' W');
+    const col = this.card._c.colors;
+    let grid = '';
+    for (let v = lo; v <= hi + 1e-6; v += step) {
+      grid += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--divider-color,#444)" stroke-opacity="${v === 0 ? 0.9 : 0.35}"/>` +
+        `<text x="${pl - 5}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${lab(v)}</text>`;
+    }
+    const long = e - s > 36 * 3.6e6;
+    for (let i = 0; i <= 4; i++) {
+      const t = new Date(s + ((e - s) * i) / 4);
+      const txt = long ? t.toLocaleDateString([], { day: 'numeric', month: 'short' }) + (e - s <= 7 * 864e5 ? ' ' + t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '') : t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      grid += `<text x="${(pl + (pw * i) / 4).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${txt}</text>`;
+    }
+    let line = '', area = '', seg = [];
+    const flush = () => {
+      if (!seg.length) return;
+      line += 'M' + seg.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L');
+      area += `M${seg[0][0].toFixed(1)} ${zy.toFixed(1)} L` + seg.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L') + ` L${seg[seg.length - 1][0].toFixed(1)} ${zy.toFixed(1)}Z`;
+      seg = [];
+    };
+    bw.forEach((v, b) => (v == null ? flush() : seg.push([X(b), Y(v)])));
+    flush();
+    this._X = X;
+    this._Y = Y;
+    this.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    this.svg.innerHTML =
+      `<defs><clipPath id="up"><rect x="0" y="0" width="${W}" height="${zy.toFixed(1)}"/></clipPath><clipPath id="dn"><rect x="0" y="${zy.toFixed(1)}" width="${W}" height="${H}"/></clipPath></defs>` +
+      grid +
+      `<path d="${area}" fill="${col.grid}" fill-opacity=".25" clip-path="url(#up)"/><path d="${area}" fill="${col.battery}" fill-opacity=".25" clip-path="url(#dn)"/>` +
+      `<path d="${line}" fill="none" stroke="${col.grid}" stroke-width="1.8" stroke-linejoin="round" clip-path="url(#up)"/><path d="${line}" fill="none" stroke="${col.battery}" stroke-width="1.8" stroke-linejoin="round" clip-path="url(#dn)"/>` +
+      `<line class="cur" y1="${pt}" y2="${pt + ph}" stroke="var(--primary-text-color,#fff)" stroke-opacity=".5" style="display:none"/>`;
+    const cur = this.svg.querySelector('.cur');
+    const move = (ev) => {
+      const rect = this.svg.getBoundingClientRect();
+      const x = ((ev.clientX - rect.left) / rect.width) * W;
+      const b = Math.max(0, Math.min(N - 1, Math.floor(((x - pl) / pw) * N)));
+      const v = this._b[b];
+      if (v == null || x < pl || x > W - pr) return (this.tip.style.display = cur.style.display = 'none');
+      cur.setAttribute('x1', X(b)); cur.setAttribute('x2', X(b)); cur.style.display = '';
+      const t = new Date(s + (b + 0.5) * span);
+      this.tip.textContent = `${t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${ehcFmt(Math.abs(v))} ${v >= 0 ? 'import' : 'export'}`;
+      this.tip.style.display = 'block';
+      const tx = (X(b) / W) * rect.width;
+      this.tip.style.left = Math.min(rect.width - this.tip.offsetWidth - 4, Math.max(4, tx + 8)) + 'px';
+      this.tip.style.top = '6px';
+    };
+    this.svg.onpointermove = move;
+    this.svg.onpointerleave = () => (this.tip.style.display = cur.style.display = 'none');
+  }
+}
 
 class EnergyHubCard extends HTMLElement {
   constructor() {
@@ -237,6 +565,7 @@ class EnergyHubCard extends HTMLElement {
       hide_below: 5, // W: loads in the ring below this count as idle (hidden after `auto_hold`, wire stops)
       flow_min: 5, // W: the grid, battery and solar wires and readouts count as idle below this
       grid_invert: false, // true if your grid sensor is + for export
+      grid_history: true, // clicking the pylon opens the import / export history; false opens the sensor's details instead
       battery_invert: false, // only used with the single signed `battery` fallback sensor
       devices: [],
       grouping: false, // true: gather loads into groups (by area or label); click a group to see its members
@@ -323,6 +652,7 @@ class EnergyHubCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._hist) this._hist.close();
     clearTimeout(this._openT);
     this._open = null;
     if (this._ro) this._ro.disconnect();
@@ -1038,6 +1368,7 @@ class EnergyHubCard extends HTMLElement {
     this._addNode('home', sx, sy, hr * 2, { icon: 'mdi:home', color: col.grid, home: true, colors: col });
     this._addNode('grid', gx, sy, pw, {
       pylon: true, box: { l: gx - pw / 2, t: sy + pTop, w: pw, h: pBot - pTop }, color: col.grid, entity: c.grid,
+      onClick: c.grid_history === false ? null : () => this._openHistory(),
     });
     this._batts().forEach((b, i) => {
       this._addBattery(i, cxs[i] - bw / 2, sy + by0, bw, bh, { entity: b.soc || b.discharge || b.charge || b.signed });
@@ -1508,6 +1839,11 @@ class EnergyHubCard extends HTMLElement {
     else this._expandPopup(dev, shown, low, scrim);
   }
 
+  _openHistory() {
+    if (this._hist || !this._hass) return;
+    this._hist = new EhcGridHistory(this);
+  }
+
   _moreInfo(entityId) {
     this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId } }));
   }
@@ -1833,6 +2169,7 @@ const EHC_TAB_POWER = [
     schema: [
       { name: 'grid', required: true, selector: EHC_ENT },
       { name: 'grid_invert', selector: { boolean: {} } },
+      { name: 'grid_history', selector: { boolean: {} } },
       { name: 'fuse_rating', selector: EHC_NUM(10, 300, 'A') },
       { name: 'grid_current', selector: { entity: { domain: 'sensor', multiple: true } } },
       { name: 'phases', selector: EHC_NUM(1, 3) },
@@ -1896,12 +2233,12 @@ const EHC_TAB_DISPLAY = [
 const EHC_TAB_LABELS = EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const EHC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const EHC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', slot_hold_minutes: 30, grid_invert: false, grid_history: true, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
 const EHC_EDITOR_LABELS = {
-  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', fuse_rating: 'Incoming fuse rating',
+  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', fuse_rating: 'Incoming fuse rating',
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_limit: 'Max discharge (W; blank = inverter limit)',

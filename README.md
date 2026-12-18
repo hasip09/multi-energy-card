@@ -29,6 +29,12 @@ Copy `energy-hub-card.js` to `/config/www/` and add a dashboard resource:
 
 See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented config.
 
+## Grid import / export history
+
+Click the pylon to see how much you imported from and exported to the grid over any period. Enter a start and end (or use Today / Last 24 h / Last 7 days) and the pop-up shows a line chart of the grid power with the two totals in kWh. Close it with the Close button or Esc.
+
+The totals come from the recorded history of your grid sensor: each reading is held until the next one and the power is integrated over time (import is the positive part, export the negative part, after `grid_invert`). Ranges over 7 days use Home Assistant's long-term hourly statistics instead, where import and export are netted within each hour, so they read slightly lower than a power-based figure over short ranges. Home Assistant only keeps detailed history for 10 days by default (the recorder's `purge_keep_days`), and the grid sensor needs a `state_class` for long-term statistics to exist.
+
 ## Several batteries
 
 For a house with more than one battery (up to three), keep the first battery in the usual `battery_*` keys and list the others under `batteries`:
@@ -96,6 +102,7 @@ devices:
 | `solar_battery` | | Optional: solar power going straight into the battery (W). Adds a second cable from the panel to the battery |
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
+| `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
 | `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
 | `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |
 | `battery_scale` | `large` | `small` (as wide as a load circle), `medium` or `large` |
