@@ -5,6 +5,10 @@ running along each wire at a speed that follows the power flowing.
 
 ![Preview with solar feeding the battery](images/preview.png)
 
+Two batteries side by side with the solar generating (up to three are supported, see [Several batteries](#several-batteries)):
+
+![Two batteries with solar generating](images/dual-battery.png)
+
 Without `solar_battery` the layout puts the car charger above the pylon and the battery at the bottom:
 
 ![Preview without solar_battery](images/preview-no-solar-battery.png)
@@ -29,10 +33,43 @@ Copy `energy-hub-card.js` to `/config/www/` and add a dashboard resource:
 
 See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented config.
 
+## Grid import / export history
+
+Click the pylon to see how much you imported from and exported to the grid over any period. Enter a start and end (or use Today / Last 24 h / Last 7 days) and the pop-up shows a line chart of the grid power with the two totals in kWh. Close it with the Close button or Esc.
+
+![Grid import and export history pop-up](images/grid-history.png)
+
+The totals come from the recorded history of your grid sensor: each reading is held until the next one and the power is integrated over time (import is the positive part, export the negative part, after `grid_invert`). Ranges over 7 days use Home Assistant's long-term hourly statistics instead, where import and export are netted within each hour, so they read slightly lower than a power-based figure over short ranges. Home Assistant only keeps detailed history for 10 days by default (the recorder's `purge_keep_days`), and the grid sensor needs a `state_class` for long-term statistics to exist.
+
+## Several batteries
+
+For a house with more than one battery (up to three), keep the first battery in the usual `battery_*` keys and list the others under `batteries`:
+
+```yaml
+battery_name: Garage
+battery_charge: sensor.garage_charge_power
+battery_discharge: sensor.garage_discharge_power
+battery_soc: sensor.garage_soc
+inverter_limit: 5000
+batteries:
+  - name: Loft
+    charge: sensor.loft_charge_power
+    discharge: sensor.loft_discharge_power
+    soc: sensor.loft_soc
+    inverter_limit: 3000   # optional; defaults to the top-level inverter_limit
+    solar_battery: sensor.loft_solar_input   # optional; solar going straight into this battery
+```
+
+The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. Direct solar input is set per battery: `solar_battery` at the top level is battery 1's, and each entry of `batteries` can have its own. The card adds them up for the one combined solar-to-battery wire, so a unit with no panels simply leaves it out. Pack charging alone doesn't say where the power came from (a battery can also charge from the house AC), so point `solar_battery` at the sensor that measures the panels' direct input, not the pack charge. In the visual editor the extra batteries are on the Power tab. They take part in `column_order` like a single battery.
+
 ## Configuring
 
-Add the card from the dashboard editor and use the visual editor for sensors, solar and battery limits. Its **Devices** list
-shows every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
+The visual editor has tabs for Power, Devices, Groups, Display and Labels:
+
+![The visual editor tabs](images/editor.png)
+
+Add the card from the dashboard editor and use the visual editor. It has five tabs: **Power** (grid, battery and solar sensors), **Devices**, **Groups** (greyed out until grouping is on, with a preview of the groups your devices fall into), **Display** (thresholds and timings) and **Labels** (text overrides). The **Devices** tab lists
+every power sensor the card can use, discovered and configured alike. Tick a sensor to show it and open **Options** to
 set its name, icon, colour, fed from grid directly (e.g. EV charger) and always-show; untick it to leave it out (its options are hidden). With
 `auto_discover` on, sensors are shown unless unticked; with it off, only ticked ones are. A sensor that is not listed can be
 added at the bottom.
@@ -76,12 +113,19 @@ devices:
 | `solar_battery` | | Optional: solar power going straight into the battery (W). Adds a second cable from the panel to the battery |
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
-| `battery_scale` | `large` | `small` (as wide as a load circle), `medium` or `large` |
+| `kw_decimals` | `1` | Decimal places for readings of 1 kW or more: `1` (1.2 kW) or `2` (1.23 kW) |
+| `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions, so a card twice as wide is twice as tall. `1` = never enlarge beyond the natural size |
+| `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
+| `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
+| `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |
+| `battery_scale` | `large` | `tiny` (about the size of the pylon; power and state of charge underneath, like the grid reading; with several batteries it becomes `small`), `small` (as wide as a load circle), `medium` or `large` |
+| `house_position` | `grid` | `grid`: the house sits level with the grid pylon. `auto`: the house moves up or down so the card is as short as possible (the grid wire may tilt) |
+| `column_order` | auto | Left column, top to bottom: any order of `solar`, `battery`, `grid` (list or comma-separated). Default `solar, battery, grid` with `solar_battery`, else `solar, grid, battery`. Cables between parts that are not neighbours run down the left of the column |
 | `inverter_limit` | `11000` | W at which the battery outline is fully red (`battery_max_power` still works) |
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, extra, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |
 | `unknown` | `false` | Show an "Unknown" load: the house load minus every included device (idle and hidden ones count too; grid-fed loads are not part of it). Shown while above `hide_below`. Not shown when negative |
 | `unknown_name` / `unknown_color` | translated / `#9e9e9e` | Its name and colour |
@@ -103,6 +147,20 @@ devices:
 
 Devices not marked `source: grid` or `always_show` hide automatically when idle.
 
+### Extra reading on a device
+
+Give a device an `extra` sensor and a small circle appears on its node, by default on the side opposite the incoming cable (it moves round the node to a free spot if that would overlap a neighbour or leave the card), showing a second number, for example the car's state of charge:
+
+```yaml
+devices:
+  - entity: sensor.ev_charger_power
+    name: Car
+    source: grid
+    extra: sensor.car_battery_level   # shown as 20%
+```
+
+The circle only exists when `extra` is set. It shows the sensor's value with its unit (`%` or a short unit like `°C`), a dash while the sensor is unknown or unavailable, and tapping it opens that sensor's details. It applies to single devices (not groups) and is set per device in the Devices tab of the visual editor.
+
 ## Groups
 
 With `grouping: true` loads are collected by Home Assistant area (default) or label. A group node has a double border and a
@@ -111,9 +169,18 @@ all of them (idle ones dimmed), with `inline` they fan out around the group, wir
 time left before it closes itself (`group_timeout`); hovering or clicking a member restarts it. Grid-fed (`source: grid`)
 loads are never grouped.
 
+![Grouped loads with the Kitchen group opened](images/grouping.png)
+
 Loads below `hide_below` are not listed individually when a group opens (with at least two of them; a single one is shown as it is). They sit behind one **Low demand** tile that shows how many
 they are and their combined power. Click it to expand them the same way (a panel with a back arrow, or a second fan of nodes
 in `inline` mode); click it again to fold them away. A load moves between the tile and the list as it crosses the threshold. A group is shown while any member is active and keeps its ring position like any other load.
+
+## Thanks
+
+- [@frankkopp](https://github.com/frankkopp) contributed the column order, house position and tiny battery options ([PR #2](https://github.com/jontntam-creator/energy-hub-card/pull/2)), which now work together with several batteries.
+- [@k69sknk](https://github.com/k69sknk) tested the several-batteries build on a two-battery system and shared their own implementation in [issue #4](https://github.com/jontntam-creator/energy-hub-card/issues/4). The per-battery solar input comes from their findings.
+
+Thanks to both for the contributions and the suggestions.
 
 ## Licence
 MIT
@@ -124,6 +191,20 @@ The house hub is supplied by the grid, the battery and (if configured) solar. Th
 devices and battery charging come straight off the grid. House load = grid - grid-fed loads - battery charge + solar +
 battery discharge. Set the battery charge sensor to the battery's total charge power; anything `solar_battery` supplies
 is taken off the grid share of that charge.
+
+## Layout
+
+By default the house sits level with the grid pylon. With `house_position: auto` the house moves up or down until the
+left column (solar, battery, grid and any grid-fed loads) and the ring of loads overlap best, so the card is as short
+as possible; the grid wire only tilts when that saves height. Either way the column sits far enough left that the grid
+and battery wires stay shallow. `column_order` sets the column's order, and `battery_scale: tiny` shrinks the battery to
+about the size of the pylon. All three are in the visual editor (Display tab, and Battery size on the Power tab).
+
+`column_order` works with several batteries too: the row of batteries is one block in the column, with a bus above and
+below it. Cables from a neighbouring block join the bus on that side; cables from a block that is not a neighbour run down
+the left lane to the end of the bus on their side. The cable to the house leaves from the bus nearer the hub. `tiny` is for
+a single battery; with several it is drawn as `small`. On a very narrow card (about 380 px or less) the orders that put solar
+in the middle of the column (`battery, solar, grid` and `grid, solar, battery`) can run slightly past the edge.
 
 ## Ring positions and capacity
 
