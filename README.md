@@ -51,9 +51,10 @@ batteries:
     discharge: sensor.loft_discharge_power
     soc: sensor.loft_soc
     inverter_limit: 3000   # optional; defaults to the top-level inverter_limit
+    solar_battery: sensor.loft_solar_input   # optional; solar going straight into this battery
 ```
 
-The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. In the visual editor the extra batteries are on the Power tab. They take part in `column_order` like a single battery.
+The batteries sit side by side and are treated as connected in parallel: there is one combined wire each for grid, solar and house, joined to every battery by a bus, and the pulses on those wires follow the combined power. Each battery shows its own name, charge level, power and outline colour (against its own `inverter_limit`). With two or three batteries `battery_scale` is capped at `medium` or `small` so the row stays compact. Direct solar input is set per battery: `solar_battery` at the top level is battery 1's, and each entry of `batteries` can have its own. The card adds them up for the one combined solar-to-battery wire, so a unit with no panels simply leaves it out. Pack charging alone doesn't say where the power came from (a battery can also charge from the house AC), so point `solar_battery` at the sensor that measures the panels' direct input, not the pack charge. In the visual editor the extra batteries are on the Power tab. They take part in `column_order` like a single battery.
 
 ## Configuring
 
@@ -114,7 +115,7 @@ devices:
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, extra, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |
 | `unknown` | `false` | Show an "Unknown" load: the house load minus every included device (idle and hidden ones count too; grid-fed loads are not part of it). Shown while above `hide_below`. Not shown when negative |
 | `unknown_name` / `unknown_color` | translated / `#9e9e9e` | Its name and colour |
@@ -135,6 +136,20 @@ devices:
 | `colors` | | `grid`, `battery`, `solar`, `charge_shimmer`, `battery_fill` |
 
 Devices not marked `source: grid` or `always_show` hide automatically when idle.
+
+### Extra reading on a device
+
+Give a device an `extra` sensor and a small circle appears on its node, by default on the side opposite the incoming cable (it moves round the node to a free spot if that would overlap a neighbour or leave the card), showing a second number, for example the car's state of charge:
+
+```yaml
+devices:
+  - entity: sensor.ev_charger_power
+    name: Car
+    source: grid
+    extra: sensor.car_battery_level   # shown as 20%
+```
+
+The circle only exists when `extra` is set. It shows the sensor's value with its unit (`%` or a short unit like `°C`), a dash while the sensor is unknown or unavailable, and tapping it opens that sensor's details. It applies to single devices (not groups) and is set per device in the Devices tab of the visual editor.
 
 ## Groups
 
