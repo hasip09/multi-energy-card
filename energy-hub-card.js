@@ -2820,10 +2820,8 @@ class EnergyHubCardEditor extends HTMLElement {
         form.data = { entity: r.id, ...ehcDevToForm(cur && cur.d) };
       };
       det.addEventListener('toggle', () => det.open && build());
-      if (r.d && typeof r.d === 'object' && Object.keys(r.d).some((k) => !['entity', 'enabled'].includes(k))) {
-        det.open = true; // already customised: show it
-        build();
-      }
+      // every device's options start collapsed; a dot after the word shows that the device has custom settings
+      if (r.d && typeof r.d === 'object' && Object.keys(r.d).some((k) => !['entity', 'enabled'].includes(k))) sum.textContent = 'Options \u2022';
       el.appendChild(det);
     }
     this._rows.push(row);
