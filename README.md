@@ -16,7 +16,8 @@ Without `solar_battery` the layout puts the car charger above the pylon and the 
   green to red as discharge approaches the inverter limit)
 - Optional solar panel icon: the sun, rays and panel cells light up in proportion to total output, with a cable to the house and (optionally) one straight to the battery, each with its own reading
 - Grid-fed loads such as an EV charger sit above the pylon, fed from the grid rather than the battery
-- Optional **Hybrid Inverter** node between Grid / Solar / Battery and the House hub (works with or without a dedicated inverter power sensor, plus optional extra reading like temperature)
+- Optional **Hybrid Inverter** node between Grid / Solar / Battery and the House hub (works with or without a dedicated inverter power sensor, plus optional extra reading like temperature), supporting dedicated **Inverter-fed branches** (`source: inverter`) that automatically deduct from house consumption
+- **Electrical Panels / Distribution Boxes (`panel: true` or virtual `panel:*`):** add unlimited virtual (auto-summing) or metered breaker panels right from the visual editor, drag devices into them, and feed each panel from the House, Hybrid Inverter, or Grid
 - Up to 19 top-level loads in two rings around the house; outer connectors fork into two curves as the count grows
 - Nested sub-devices (sub-meters): drag and drop any device underneath another meter in the visual editor (or set `parent:` in YAML), with automatic unmeasured remainder ("Other") calculation, EV charger marking (`ev_charger: true`), custom icons on any ring or sub-device, and zero double-counting
 - Ring loads auto-hide when idle; each device keeps its colour; glow grows with power
@@ -159,7 +160,7 @@ devices:
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, ev_charger, color, source: grid, always_show, extra, parent, enabled}`. `parent` nests a sub-meter under another device; `ev_charger: true` marks any device (including nested sub-devices) as an EV charger with an EV icon; custom `icon` works on any ring or sub-device |
+| `devices` | `[]` | Entity ids (or virtual `panel:<id>` boxes) or `{entity, name, icon, panel, ev_charger, color, source: house\|inverter\|grid, always_show, extra, parent, enabled}`. `panel: true` renders a sleek breaker-box panel; virtual `panel:*` boxes auto-sum their nested devices; `source: inverter` branches directly off the Hybrid Inverter and deducts its power from House load; `parent` nests a device/panel underneath another |
 | `subdevice_display` | `always` | How nested sub-devices are displayed: `always` (connected branches on the card), `inline` (click parent to fan out in place), or `popup` (click parent to open a panel) |
 | `subdevice_other` | `true` | Show the unmeasured remainder under a parent device (`parent W - sum(direct children W)`) as a dashed "Other" sub-node while above `hide_below` |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |

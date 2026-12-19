@@ -26,20 +26,27 @@ devices:
     source: grid                          # fed from the grid, shown above the pylon, never hides
     name: Car Charger
     icon: mdi:car
-  - entity: sensor.garden_power           # main garden meter
-    name: Garden
-  - entity: sensor.pool_pump_power        # sub-meter nested under Garden
+  - entity: sensor.garden_power           # metered Garden electrical panel branching off Inverter (or House)
+    name: Garden Panel
+    panel: true                           # renders as an electrical distribution panel / box
+    # source: inverter                    # uncomment when inverter: true to branch directly off the Inverter
+  - entity: sensor.pool_pump_power        # sub-meter nested under Garden Panel
     name: Pool Pump
     parent: sensor.garden_power
-  - entity: sensor.ev_wallbox_power       # EV charger nested under Garden with EV icon
+  - entity: sensor.ev_wallbox_power       # EV charger nested under Garden Panel with EV icon
     name: EV Wallbox
     parent: sensor.garden_power
     ev_charger: true                      # shows EV station icon & highlight while staying under Garden
-  - entity: sensor.garden_lights_power    # sub-meter nested under Garden
+  - entity: sensor.garden_lights_power    # sub-meter nested under Garden Panel
     name: Garden Lights
     parent: sensor.garden_power
-  - sensor.fridge_power                   # hides itself when idle
-  - sensor.washing_machine_power
+  - entity: panel:kitchen_box             # virtual (sensorless) distribution box — auto-sums its devices
+    name: Kitchen Box
+    panel: true
+  - entity: sensor.fridge_power
+    parent: panel:kitchen_box
+  - entity: sensor.washing_machine_power
+    parent: panel:kitchen_box
   - entity: sensor.heat_pump_power
     name: Heat Pump
     always_show: true                     # never auto-hides

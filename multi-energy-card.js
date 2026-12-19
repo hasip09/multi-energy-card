@@ -213,6 +213,15 @@ const mecInverterSvg = () =>
   `<path d="M44 13 Q47.5 7 51 13 T58 13" stroke-width="2"/>` +
   `</svg>`;
 
+// sleek electrical distribution panel / breaker box header (3 mini circuit breakers)
+const mecPanelSvg = () =>
+  `<svg viewBox="0 0 64 20" xmlns="${SVGNS}" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` +
+  `<rect x="11" y="3" width="10" height="14" rx="2"/><line x1="14" y1="8" x2="18" y2="8" stroke-width="2.2"/><circle class="led" cx="16" cy="13.5" r="1.4" stroke="none"/>` +
+  `<rect x="27" y="3" width="10" height="14" rx="2"/><line x1="30" y1="8" x2="34" y2="8" stroke-width="2.2"/><circle class="led" cx="32" cy="13.5" r="1.4" stroke="none"/>` +
+  `<rect x="43" y="3" width="10" height="14" rx="2"/><line x1="46" y1="8" x2="50" y2="8" stroke-width="2.2"/><circle class="led" cx="48" cy="13.5" r="1.4" stroke="none"/>` +
+  `</svg>`;
+const mecIsVirtualPanel = (id) => typeof id === 'string' && id.startsWith('panel:');
+
 // direct solar -> battery sensors: battery 1's `solar_battery` plus one optional `solar_battery` on each of `batteries:` 2 and 3
 const mecSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
 const mecHasInverter = (c) => !!(c && (c.inverter || c.inverter_power));
@@ -793,6 +802,15 @@ class MultiEnergyCard extends HTMLElement {
           .node.inv.on .inv-hd .led{fill:var(--c)}
           .node.inv .val{font-size:calc(var(--fsz,12.5px) * 1.05)}
           .node.inv .nm{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:500}
+          .node.panel{border-radius:calc(10px * var(--k,1));padding:calc(3px * var(--k,1)) calc(4px * var(--k,1));justify-content:space-between}
+          .node.panel.virt{cursor:default}
+          .node.panel.grp{cursor:pointer}
+          .node.panel .pnl-hd{width:100%;height:calc(16px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.28));padding-bottom:1px;margin-bottom:1px;flex:none}
+          .node.panel.sub .pnl-hd{height:calc(13px * var(--k,1))}
+          .node.panel .pnl-hd svg{width:88%;height:100%;display:block}
+          .node.panel .pnl-hd .led{fill:#666;transition:fill .4s}
+          .node.panel.on .pnl-hd .led{fill:var(--c)}
+          .pn.panel{border-radius:12px}
           .x2{position:absolute;border-radius:50%;box-sizing:border-box;border:calc(2px * var(--k,1)) solid var(--c,var(--bc,#888));background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color);
                     display:flex;align-items:center;justify-content:center;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;z-index:2}
           .node .bdg{position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
@@ -907,8 +925,10 @@ class MultiEnergyCard extends HTMLElement {
       known.add(d.entity);
       if (d.extra) known.add(d.extra);
       if (d.enabled === false) return; // switched off in the editor: kept (with its options) but not shown, and not re-discovered
-      // grid-fed loads (the car) and `always_show` devices never hide; everything else auto-hides when idle
-      cands.push({ d: { ...d }, vis: d.source === 'grid' || !!d.always_show || recent(d.entity) });
+      // grid-fed loads (the car) and `always_show` devices never hide; virtual panels show when always_show or any child is active
+      const isVirt = mecIsVirtualPanel(d.entity);
+      const isInvSrc = mecHasInverter(c) && d.source === 'inverter';
+      cands.push({ d: { ...d }, vis: d.source === 'grid' || !!d.always_show || (!isVirt && recent(d.entity)) || (isInvSrc && !!d.always_show) });
     });
     if (c.auto_discover) {
       const ex = (c.exclude || []).map((s) => s.toLowerCase());
@@ -977,10 +997,12 @@ class MultiEnergyCard extends HTMLElement {
     topCands.forEach(propagate);
 
     let list;
+    const hasInv = mecHasInverter(c);
     this._grp = new Map();
     this._always = new Set();
-    // Only top-level ring devices count toward known house load (sub-devices are already inside their parent's meter)
-    this._allIds = new Set(topCands.filter((x) => x.d.source !== 'grid').map((x) => x.d.entity));
+    // Only top-level house ring devices count toward known house load; inverter-fed loads are deducted before houseLoad
+    this._allIds = new Set(topCands.filter((x) => x.d.source !== 'grid' && !(hasInv && x.d.source === 'inverter')).map((x) => x.d.entity));
+    this._invAllIds = new Set(hasInv ? topCands.filter((x) => x.d.source === 'inverter').map((x) => x.d.entity) : []);
     if (c.grouping) {
       list = this._group(h, topCands, keep);
     } else {
@@ -1021,13 +1043,17 @@ class MultiEnergyCard extends HTMLElement {
         const subKids = buildSubTree(cd.entity);
         const realCount = subKids.filter((k) => !k.isSubOther).length;
         const ev = !!cd.ev_charger;
+        const isVirt = mecIsVirtualPanel(cd.entity);
+        const isPanel = !!(cd.panel || isVirt);
         const showIcon = !!(cd.icon || ev);
         const obj = {
           entity: cd.entity,
-          name: cd.name || mecCleanName(st?.attributes.friendly_name) || cd.entity,
-          icon: cd.icon || (ev ? 'mdi:ev-station' : st?.attributes.icon || 'mdi:flash'),
+          name: cd.name || mecCleanName(st?.attributes.friendly_name) || cd.entity.replace(/^panel:/, ''),
+          icon: cd.icon || (ev ? 'mdi:ev-station' : isPanel ? 'mdi:fuse' : st?.attributes.icon || 'mdi:flash'),
           showIcon,
           ev,
+          isPanel,
+          isVirtualPanel: isVirt,
           color,
           extra: cd.extra || undefined,
           always_show: !!cd.always_show,
@@ -1041,7 +1067,7 @@ class MultiEnergyCard extends HTMLElement {
         if (obj.hasChildren) this._subDev.set(obj.entity, obj);
         return obj;
       });
-      if (c.subdevice_other !== false) {
+      if (c.subdevice_other !== false && !mecIsVirtualPanel(entityId)) {
         const remW = this._subOtherW(h, entityId);
         const otherId = 'subother:' + entityId;
         if (remW >= thr) this._sticky.set(otherId, now);
@@ -1093,14 +1119,19 @@ class MultiEnergyCard extends HTMLElement {
       const subKids = d.isUnknown ? [] : buildSubTree(d.entity);
       const realCount = subKids.filter((k) => !k.isSubOther).length;
       const ev = !!d.ev_charger;
+      const isVirt = mecIsVirtualPanel(d.entity);
+      const isPanel = !!(d.panel || isVirt);
       const obj = {
         entity: d.entity,
-        name: d.name || mecCleanName(st?.attributes.friendly_name) || d.entity,
-        icon: d.icon || (ev ? 'mdi:ev-station' : st?.attributes.icon || 'mdi:flash'),
+        name: d.name || mecCleanName(st?.attributes.friendly_name) || d.entity.replace(/^panel:/, ''),
+        icon: d.icon || (ev ? 'mdi:ev-station' : isPanel ? 'mdi:fuse' : st?.attributes.icon || 'mdi:flash'),
         showIcon: !!(d.icon || ev),
         ev,
+        isPanel,
+        isVirtualPanel: isVirt,
         color,
         pin: d.source === 'grid',
+        invPin: hasInv && d.source === 'inverter',
         extra: d.extra || undefined, // optional second reading shown in a small circle on the node
         isUnknown: !!d.isUnknown,
         children: subKids,
@@ -1125,8 +1156,9 @@ class MultiEnergyCard extends HTMLElement {
     const c = this._c;
     const buckets = new Map();
     const solo = [];
+    const hasInv = mecHasInverter(c);
     cands.forEach((x) => {
-      if (x.d.source === 'grid') return solo.push(x); // grid-fed loads stay beside the pylon
+      if (x.d.source === 'grid' || (hasInv && x.d.source === 'inverter') || mecIsVirtualPanel(x.d.entity)) return solo.push(x); // grid/inverter/virtual panels stay ungrouped
       const g = this._groupOf(h, x.d.entity);
       if (!g) return solo.push(x);
       if (!buckets.has(g.key)) buckets.set(g.key, { ...g, items: [] });
@@ -1140,7 +1172,7 @@ class MultiEnergyCard extends HTMLElement {
       }
     });
     if (c.group_ungrouped === 'other') {
-      const rest = solo.filter((x) => x.d.source !== 'grid');
+      const rest = solo.filter((x) => x.d.source !== 'grid' && !(hasInv && x.d.source === 'inverter') && !mecIsVirtualPanel(x.d.entity));
       if (rest.length >= min) {
         buckets.set('g:other', { key: 'g:other', name: this._t('other'), icon: 'mdi:dots-horizontal-circle', items: rest });
         rest.forEach((x) => solo.splice(solo.indexOf(x), 1));
@@ -1159,7 +1191,8 @@ class MultiEnergyCard extends HTMLElement {
   // More loads on show than the ring has room for: the busiest over the last ~5 minutes keep their own node and the rest
   // gather into one "Other" node that opens as a pop-up. Loads that are always shown, grid-fed or "Unknown" are never moved.
   _overflow(h, list) {
-    const ring = list.filter((d) => d.source !== 'grid');
+    const hasInv = mecHasInverter(this._c);
+    const ring = list.filter((d) => d.source !== 'grid' && !(hasInv && d.source === 'inverter'));
     const ids = ring.map((d) => d.entity);
     this._trackAvg(h, ids);
     this._demoted = new Set();
@@ -1195,27 +1228,44 @@ class MultiEnergyCard extends HTMLElement {
     });
   }
 
-  // Unmeasured remainder under a parent device: parent W minus sum of all its direct real children
+  // Live watts of a real sensor or recursive auto-sum of a virtual `panel:` box (never double-counts)
+  _devW(h, id, seen) {
+    if (!id) return 0;
+    if (mecIsVirtualPanel(id)) {
+      const vis = seen || new Set();
+      if (vis.has(id)) return 0;
+      vis.add(id);
+      const kids = (this._directChildren && this._directChildren.get(id)) || [];
+      return kids.reduce((a, cid) => a + this._devW(h, cid, vis), 0);
+    }
+    return Math.max(0, mecWatts(h, id) || 0);
+  }
+
+  // Unmeasured remainder under a metered parent device: parent W minus sum of all its direct real children / virtual sub-panels
   _subOtherW(h, parentId) {
+    if (mecIsVirtualPanel(parentId)) return 0;
     const pw = Math.max(0, mecWatts(h, parentId) || 0);
     const kids = (this._directChildren && this._directChildren.get(parentId)) || [];
-    const sum = kids.reduce((a, id) => a + Math.max(0, mecWatts(h, id) || 0), 0);
+    const sum = kids.reduce((a, id) => a + this._devW(h, id), 0);
     return Math.max(0, pw - sum);
   }
 
-  // power of a ring entry: a group is the sum of its members; a parent device reports its own meter
+  // power of a ring entry: a group is the sum of its members; a virtual panel sums its children; a metered device reports its sensor
   _w(h, id) {
     if (id === 'unknown:house') return this._unkW || 0;
     if (typeof id === 'string' && id.startsWith('subother:')) return this._subOtherW(h, id.slice(9));
+    if (mecIsVirtualPanel(id)) return this._devW(h, id);
     const m = this._grp.get(id);
-    return m ? m.reduce((a, e) => a + Math.max(0, mecWatts(h, e) || 0), 0) : mecWatts(h, id);
+    return m ? m.reduce((a, e) => a + this._devW(h, e), 0) : mecWatts(h, id);
   }
 
   _subTreeKey(d) {
-    if (!d || !d.hasChildren) return '';
-    if ((this._c.subdevice_display || 'always') !== 'always') return '#' + d.realChildCount;
+    if (!d) return '';
+    const pf = d.isPanel ? 'P' : '';
+    if (!d.hasChildren) return pf;
+    if ((this._c.subdevice_display || 'always') !== 'always') return pf + '#' + d.realChildCount;
     const vis = (d.children || []).filter((k) => k.vis || k.always_show);
-    return '(' + vis.map((k) => k.entity + this._subTreeKey(k)).join(',') + ')';
+    return pf + '(' + vis.map((k) => k.entity + this._subTreeKey(k)).join(',') + ')';
   }
 
   // ------------------------------------------------------------- update
@@ -1223,12 +1273,13 @@ class MultiEnergyCard extends HTMLElement {
     const h = this._hass;
     if (!h || !this._stage || !this._c) return;
     const vis = this._collectDevices(h);
-    const slots = this._assignSlots(h, vis.filter((d) => !d.pin)); // ring positions; null = held but idle
-    const devs = vis.filter((d) => d.pin).concat(slots.filter(Boolean));
+    const slots = this._assignSlots(h, vis.filter((d) => !d.pin && !d.invPin)); // ring positions; null = held but idle
+    const devs = vis.filter((d) => d.pin || d.invPin).concat(slots.filter(Boolean));
     const W = Math.max(240, this._stage.clientWidth || 360);
     const key = [
       Math.round(W / 8), this._batts().length, c0(this._c),
       devs.filter((d) => d.pin).map((d) => d.entity + '*' + this._subTreeKey(d)).join(','),
+      devs.filter((d) => d.invPin).map((d) => d.entity + '^' + this._subTreeKey(d)).join(','),
       slots.map((d) => (d ? d.entity + this._subTreeKey(d) : '_')).join(','),
     ].join('|');
     if (key !== this._key) {
@@ -1300,7 +1351,7 @@ class MultiEnergyCard extends HTMLElement {
 
   // ------------------------------------------------------------- layout
   // Pure geometry, hub at (0,0). Everything scales linearly with `u`.
-  _layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv) {
+  _layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned = []) {
     const D = 76 * u; // ring device diameter
     const r = D / 2;
     const hr = 46 * u; // house hub radius
@@ -1531,20 +1582,90 @@ class MultiEnergyCard extends HTMLElement {
       : -(hr + 10 * u);
     const colHalfR = Math.max(pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0);
     let inv = null;
+    const invItems = [];
     let xc;
     if (hasInv) {
       const iw = 76 * u;
       const ih = 82 * u;
       const iy = 0;
-      const ix = Math.min(minLeft - 28 * u - iw / 2, -(hr + iw / 2 + 44 * u));
+      // Pre-compute inverter-fed branches (e.g. Garden Panel) relative to inverter centre (0, 0),
+      // placing odd/even branches cleanly above (-90 deg) and below (+90 deg) the inverter.
+      const relInv = [];
+      const relInvSubs = [];
+      if (invPinned.length) {
+        const subD2 = (depth) => Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
+        const buildRelSubs = (parRel, dev, baseAng, depth) => {
+          const kids = subAlways ? visKidsOf(dev) : [];
+          if (!kids.length) return [];
+          const Dc = subD2(depth);
+          const rc = Dc / 2;
+          const m = kids.length;
+          let dist = parRel.r + rc + 26 * u;
+          const minSt = (dd) => 2 * Math.asin(Math.min(0.95, (Dc + 10 * u) / (2 * dd)));
+          while (m > 1 && (m - 1) * minSt(dist) > 2.2) dist *= 1.08;
+          const step = m > 1 ? Math.max(minSt(dist), 0.48) : 0;
+          const out = [];
+          kids.forEach((kd, idx) => {
+            const a = baseAng + (idx - (m - 1) / 2) * step;
+            const sn = {
+              dev: kd, par: parRel, D: Dc, r: rc,
+              rx: parRel.rx + dist * Math.cos(a), ry: parRel.ry + dist * Math.sin(a),
+              depth, fromGrid: false, fromInv: true,
+            };
+            out.push(sn);
+            out.push(...buildRelSubs(sn, kd, a, depth + 1));
+          });
+          return out;
+        };
+        const topList = invPinned.filter((_, idx) => idx % 2 === 0);
+        const botList = invPinned.filter((_, idx) => idx % 2 === 1);
+        [[-1, topList], [1, botList]].forEach(([dir, arr]) => {
+          if (!arr.length) return;
+          const y0 = dir * (ih / 2 + 40 * u + r);
+          const groups = arr.map((dev) => {
+            const root = { dev, dir, r, rx: 0, ry: y0 };
+            const subs = buildRelSubs(root, dev, (dir * Math.PI) / 2, 1);
+            const allN = [root, ...subs];
+            const minRx = Math.min(...allN.map((n) => n.rx - n.r));
+            const maxRx = Math.max(...allN.map((n) => n.rx + n.r));
+            return { root, subs, minRx, maxRx, w: maxRx - minRx };
+          });
+          const gapX = 18 * u;
+          const totW = groups.reduce((a, g) => a + g.w, 0) + Math.max(0, groups.length - 1) * gapX;
+          let curX = -totW / 2;
+          groups.forEach((g) => {
+            const shiftX = arr.length === 1 ? 0 : curX - g.minRx;
+            g.root.rx += shiftX;
+            g.subs.forEach((s) => (s.rx += shiftX));
+            relInv.push(g.root);
+            relInvSubs.push(...g.subs);
+            curX += g.w + gapX;
+          });
+        });
+      }
+      const allRel = [...relInv, ...relInvSubs];
+      const invHalfR = allRel.length ? Math.max(iw / 2, ...allRel.map((n) => n.rx + n.r)) : iw / 2;
+      const invHalfL = allRel.length ? Math.max(iw / 2, ...allRel.map((n) => -(n.rx - n.r))) : iw / 2;
+      const ix = Math.min(minLeft - 28 * u - invHalfR, -(hr + iw / 2 + 44 * u));
       inv = { x: ix, y: iy, w: iw, h: ih };
       const invL = ix - iw / 2;
       xc = Math.min(
+        ix - invHalfL - 44 * u - colHalfR,
         invL - 48 * u - colHalfR,
         invL - Math.abs(gy - iy) / tanW - pw / 2,
         hasBat ? invL - Math.abs(batAy - iy) / tanW - (multi ? Wb / 2 + 10 * u : bw / 2) : invL - 48 * u - colHalfR,
         ...(hasSolar && hasSB ? [invL - 12 * u - sw / 2 - 84 * u] : [])
       );
+      relInv.forEach((n) => {
+        n.x = ix + n.rx;
+        n.y = iy + n.ry;
+        invItems.push(n);
+      });
+      relInvSubs.forEach((s) => {
+        s.x = ix + s.rx;
+        s.y = iy + s.ry;
+        subItems.push(s);
+      });
     } else {
       xc = Math.min(
         minLeft - 34 * u - colHalfR,
@@ -1607,6 +1728,7 @@ class MultiEnergyCard extends HTMLElement {
     pins.forEach((p) => add(p.x, p.y, rg));
     if (sol) addR(xc - sw / 2 - 8 * u, sol.t - 10 * u, xc + sw / 2 + 84 * u, sol.t + height.solar);
     if (inv) addR(inv.x - inv.w / 2, inv.y - inv.h / 2, inv.x + inv.w / 2, inv.y + inv.h / 2);
+    invItems.forEach((it) => add(it.x, it.y, it.r));
     if (lane) addR(laneX - 4 * u, colTop0 + gy, xc, colBot0 + gy);
     items.forEach((it) => add(it.x, it.y, r));
     subItems.forEach((s) => add(s.x, s.y, s.r));
@@ -1615,7 +1737,7 @@ class MultiEnergyCard extends HTMLElement {
     const minY = Math.min(...boxes.map((b) => b[1]));
     const maxY = Math.max(...boxes.map((b) => b[3]));
     return {
-      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, inv, items, pins, trunks, subItems, R1, R2,
+      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, inv, invItems, items, pins, trunks, subItems, R1, R2,
       nb, multi, bgap, busH, Wb, busT, busB,
       order, sbAdj, sbLane, gbAdj, pinsBelow, readUnder, laneX,
       dropped,
@@ -1627,19 +1749,20 @@ class MultiEnergyCard extends HTMLElement {
   _build(W, devs, slots) {
     const c = this._c;
     const hasBat = this._hasBattery();
-    const ring = slots || devs.filter((d) => !d.pin);
+    const ring = slots || devs.filter((d) => !d.pin && !d.invPin);
     const pinned = devs.filter((d) => d.pin).slice(0, 4);
+    const invPinned = devs.filter((d) => d.invPin).slice(0, 4);
 
     const sbl = mecSbList(c);
     const hasSolar = !!(c.solar || sbl.length);
     const hasSB = !!(sbl.length && hasBat);
     const hasInv = mecHasInverter(c);
-    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv);
+    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
     // The layout scales with the card width so its proportions never change: smaller down to 0.45, larger up to `max_scale`
     // (the height grows with it). `max_scale: 1` stops it growing beyond its natural size.
     const u = Math.max(0.45, Math.min(Math.max(1, Number(c.max_scale) || 3), W / L.needW));
     this._k = Math.max(1, u); // sizes that are fixed in pixels (lines, borders, glows, pulses) grow with it
-    if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv);
+    if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
     const { D, r, hr, rg, pw, pTop, pBot, bw, bh, by0, by1, xc, nb, multi, Wb, busT, busB } = L;
     const sx = L.ox + Math.max(0, (W - L.needW) / 2); // hub x
     const sy = L.oy; // hub y
@@ -1772,7 +1895,15 @@ class MultiEnergyCard extends HTMLElement {
       if (L.inv) {
         const qx = ivL;
         const qy = ivy - L.inv.h * 0.28;
-        this._addWire('sol', `M${px} ${py} L${qx} ${qy}`);
+        const blockList = [...(L.invItems || []), ...(L.subItems || []).filter((s) => s.fromInv)];
+        const seg2 = (qx - px) ** 2 + (qy - py) ** 2 || 1;
+        const clear = blockList.every((n) => {
+          const cx = sx + n.x, cy = sy + n.y;
+          const t = Math.max(0, Math.min(1, ((cx - px) * (qx - px) + (cy - py) * (qy - py)) / seg2));
+          return Math.hypot(px + (qx - px) * t - cx, py + (qy - py) * t - cy) > n.r + 10 * u;
+        });
+        if (clear) this._addWire('sol', `M${px} ${py} L${qx} ${qy}`);
+        else this._addWire('sol', rounded([[px, py], [px + 16 * u, py], [px + 16 * u, qy], [qx, qy]], 12 * u));
       } else {
         const [qx, qy] = toHub(px, py);
         const segClear = (ax, ay, bx2, by2) => {
@@ -1875,6 +2006,14 @@ class MultiEnergyCard extends HTMLElement {
       }
     }
     const subMode = c.subdevice_display || 'always';
+    (L.invItems || []).forEach((it) => {
+      const cx = sx + it.x, cy = sy + it.y;
+      const ax = ivx + Math.max(-L.inv.w * 0.28, Math.min(L.inv.w * 0.28, cx - ivx));
+      const ay = ivy + it.dir * (L.inv.h / 2);
+      const dx = cx - ax, dy = cy - ay, d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      this._addWire('d:' + it.dev.entity, `M${ax} ${ay} L${cx - ux * it.r} ${cy - uy * it.r}`);
+    });
     (L.subItems || []).forEach((s) => {
       const px = sx + s.par.x, py = sy + s.par.y;
       const cx = sx + s.x, cy = sy + s.y;
@@ -1885,9 +2024,30 @@ class MultiEnergyCard extends HTMLElement {
     L.pins.forEach((p) => {
       const exp = subMode !== 'always' && p.dev.hasChildren;
       this._addNode('d:' + p.dev.entity, gx, sy + p.y, rg * 2, {
-        icon: p.dev.icon, color: col.grid, entity: exp ? undefined : p.dev.entity, label: p.dev.name, dropIconWhenSmall: true,
+        icon: p.dev.icon, color: col.grid, entity: (exp || p.dev.isVirtualPanel) ? undefined : p.dev.entity, label: p.dev.name, dropIconWhenSmall: true,
+        panel: !!p.dev.isPanel, virt: !!p.dev.isVirtualPanel,
         grp: exp, badge: exp ? p.dev.realChildCount : undefined, onClick: exp ? () => this._toggle(p.dev.entity) : null,
         extra: p.dev.extra, xa: (L.pinsBelow ? 1 : -1) * Math.PI / 2, // the cable arrives from the pylon, so the extra sits on the far side
+      });
+    });
+    (L.invItems || []).forEach((it) => {
+      const exp = subMode !== 'always' && it.dev.hasChildren;
+      const hasIco = !!it.dev.showIcon;
+      this._addNode('d:' + it.dev.entity, sx + it.x, sy + it.y, D, {
+        icon: hasIco ? it.dev.icon : undefined,
+        noIcon: !hasIco,
+        dropIconWhenSmall: true,
+        ev: !!it.dev.ev,
+        panel: !!it.dev.isPanel,
+        virt: !!it.dev.isVirtualPanel,
+        grp: exp,
+        badge: exp ? it.dev.realChildCount : undefined,
+        onClick: exp ? () => this._toggle(it.dev.entity) : null,
+        color: it.dev.color,
+        entity: (exp || it.dev.isVirtualPanel) ? undefined : it.dev.entity,
+        label: it.dev.name,
+        extra: it.dev.extra,
+        xa: (it.dir * Math.PI) / 2,
       });
     });
     L.items.forEach((it) => {
@@ -1897,8 +2057,8 @@ class MultiEnergyCard extends HTMLElement {
       this._addNode('d:' + it.dev.entity, sx + it.x, sy + it.y, D, g
         ? { icon: it.dev.icon, dropIconWhenSmall: true, grp: true, badge: it.dev.members.length, color: it.dev.color, label: it.dev.name, onClick: () => this._toggle(it.dev.entity) }
         : exp
-          ? { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, grp: true, badge: it.dev.realChildCount, color: it.dev.color, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x), onClick: () => this._toggle(it.dev.entity) }
-          : { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, color: it.dev.color, entity: it.dev.isUnknown ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
+          ? { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, panel: !!it.dev.isPanel, virt: !!it.dev.isVirtualPanel, grp: true, badge: it.dev.realChildCount, color: it.dev.color, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x), onClick: () => this._toggle(it.dev.entity) }
+          : { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, panel: !!it.dev.isPanel, virt: !!it.dev.isVirtualPanel, color: it.dev.color, entity: (it.dev.isUnknown || it.dev.isVirtualPanel) ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
     });
     (L.subItems || []).forEach((s) => {
       const cx = sx + s.x, cy = sy + s.y;
@@ -1909,10 +2069,12 @@ class MultiEnergyCard extends HTMLElement {
         noIcon: !hasIco,
         dropIconWhenSmall: true,
         ev: !!s.dev.ev,
+        panel: !!s.dev.isPanel,
+        virt: !!s.dev.isVirtualPanel,
         sub: true,
         subother: !!s.dev.isSubOther,
         color: s.dev.color,
-        entity: s.dev.isSubOther ? undefined : s.dev.entity,
+        entity: (s.dev.isSubOther || s.dev.isVirtualPanel) ? undefined : s.dev.entity,
         label: s.dev.name,
         extra: s.dev.extra,
         xa: Math.atan2(cy - py, cx - px),
@@ -1980,9 +2142,11 @@ class MultiEnergyCard extends HTMLElement {
   }
 
   _addNode(key, x, y, size, o) {
-    const box = o.box || { l: x - size / 2, t: y - size / 2, w: size, h: size };
+    const pw0 = o.panel && !o.box ? size * 1.04 : size;
+    const ph0 = o.panel && !o.box ? size * 0.96 : size;
+    const box = o.box || { l: x - pw0 / 2, t: y - ph0 / 2, w: pw0, h: ph0 };
     const el = document.createElement('div');
-    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.inv ? ' inv' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '') + (o.ev ? ' ev' : '');
+    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.inv ? ' inv' : '') + (o.panel ? ' panel' : '') + (o.virt ? ' virt' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '') + (o.ev ? ' ev' : '');
     el.style.cssText = `left:${box.l}px;top:${box.t}px;width:${box.w}px;height:${box.h}px;--c:${o.color}`;
     el.innerHTML =
       '<div class="top"></div><ha-icon></ha-icon><div class="val"></div><div class="val2"></div><div class="sub"></div><div class="nm"></div>';
@@ -2004,6 +2168,12 @@ class MultiEnergyCard extends HTMLElement {
       const hd = document.createElement('div');
       hd.className = 'inv-hd';
       hd.innerHTML = mecInverterSvg();
+      icon.replaceWith(hd);
+      icon = hd;
+    } else if (o.panel && (!o.icon || o.noIcon)) {
+      const hd = document.createElement('div');
+      hd.className = 'pnl-hd';
+      hd.innerHTML = mecPanelSvg();
       icon.replaceWith(hd);
       icon = hd;
     } else {
@@ -2151,13 +2321,17 @@ class MultiEnergyCard extends HTMLElement {
     const pinned = devs.reduce((a, d, i) => a + (d.pin ? ws[i] : 0), 0);
 
     // grid power is split: pinned loads and battery charging come straight off the grid;
-    // whatever is left feeds the house hub (negative = exporting through the hub)
+    // whatever is left feeds the inverter / house hub (negative = exporting through the hub)
+    const hasInv = mecHasInverter(c);
     const gridToBat = Math.max(0, chg - SB); // the rest of the charging comes off the grid
     const toHub = G - pinned - gridToBat;
-    const hubLoad = Math.max(0, toHub + S + dis); // solar feeds the house directly
-    // "Unknown" = what the house draws beyond every included device (idle or hidden ones count too)
+    const invTotalOut = Math.max(0, toHub + S + dis); // total AC output available from inverter / supply
+    let invBranchW = 0;
+    if (hasInv) (this._invAllIds || []).forEach((id) => (invBranchW += this._devW(h, id)));
+    const hubLoad = hasInv ? Math.max(0, invTotalOut - invBranchW) : invTotalOut; // power remaining for the house itself
+    // "Unknown" = what the house draws beyond every included top-level house ring device (idle or hidden ones count too)
     let known = 0;
-    (this._allIds || []).forEach((id) => (known += Math.max(0, mecWatts(h, id) || 0)));
+    (this._allIds || []).forEach((id) => (known += this._devW(h, id)));
     const unkW = c.unknown ? Math.max(0, hubLoad - known) : 0;
     this._unkW = unkW;
     devs.forEach((d, i) => {
@@ -2172,9 +2346,11 @@ class MultiEnergyCard extends HTMLElement {
     ].filter((s) => s[0] > 0);
     const supTot = sup.reduce((a, s) => a + s[0], 0);
     const mix = supTot > 0 ? sup.map((s) => [s[0] / supTot, s[1]]) : [[1, col.grid]];
+    const invSup = [[Math.max(0, toHub), col.grid], [dis, col.battery], [S, col.solar]].filter((x) => x[0] > 0);
+    const invTot = invSup.reduce((a, x) => a + x[0], 0);
+    const invMix = invTot > 0 ? invSup.map((x) => [x[0] / invTot, x[1]]) : [[1, col.grid]];
     const hubColor = [[Math.max(0, toHub), col.grid], [dis, col.battery], [S, col.solar]].reduce((a, b) => (b[0] > a[0] ? b : a))[1];
 
-    const hasInv = mecHasInverter(c);
     // ---- wires
     if (hasInv) {
       const gridToInv = G - pinned; // total grid import/export through the hybrid inverter
@@ -2183,9 +2359,6 @@ class MultiEnergyCard extends HTMLElement {
       const batToInv = dis - gridToBat; // + discharging to inverter, - charging from inverter
       this._flow('bat', batToInv, batToInv >= 0 ? [[1, col.battery]] : [[1, col.charge_shimmer]]);
       if (SB > 0 || sbl.length) this._flow('sb', SB, [[1, col.solar]]);
-      const invSup = [[Math.max(0, toHub), col.grid], [dis, col.battery], [S, col.solar]].filter((x) => x[0] > 0);
-      const invTot = invSup.reduce((a, x) => a + x[0], 0);
-      const invMix = invTot > 0 ? invSup.map((x) => [x[0] / invTot, x[1]]) : [[1, col.grid]];
       this._flow('inv', hubLoad, invMix);
     } else {
       this._flow('grid', toHub, toHub >= 0 ? [[1, col.grid]] : [[1, col.battery]]);
@@ -2194,7 +2367,7 @@ class MultiEnergyCard extends HTMLElement {
       this._flow('gb', gridToBat, [[1, col.grid]]);
       if (SB > 0 || sbl.length) this._flow('sb', SB, [[1, col.solar]]);
     }
-    devs.forEach((d, i) => this._flow('d:' + d.entity, ws[i], d.pin ? [[1, col.grid]] : mix, dthr));
+    devs.forEach((d, i) => this._flow('d:' + d.entity, ws[i], d.pin ? [[1, col.grid]] : d.invPin ? invMix : mix, dthr));
     ((this._layoutInfo && this._layoutInfo.trunks) || []).forEach((t) => {
       const tot = t.entities.reduce((a, e) => a + Math.max(0, ws[devs.findIndex((d) => d.entity === e)] || 0), 0);
       this._flow(t.key, tot, mix, dthr);
@@ -2255,7 +2428,7 @@ class MultiEnergyCard extends HTMLElement {
     this._node('home', { val: this._fmt(hubLoad), sub: this._t('house'), active: true, color: hubColor, x2: c.house_extra ? this._extraText(h, c.house_extra) : undefined });
     if (hasInv) {
       const rawInv = c.inverter_power ? mecWatts(h, c.inverter_power) : null;
-      const invW = rawInv != null ? Math.abs(rawInv) : hubLoad;
+      const invW = rawInv != null ? Math.abs(rawInv) : invTotalOut;
       const invLim = c.inverter_limit > 0 ? c.inverter_limit : 11000;
       const invF = Math.min(1, invW / invLim);
       const invActive = invW >= thr || gridToBat >= thr;
@@ -2302,10 +2475,10 @@ class MultiEnergyCard extends HTMLElement {
       this._node('d:' + d.entity, { val: this._fmt(ws[i]), active: ws[i] >= dthr, glow: d.pin ? null : { blur: 4 + 30 * f, spread: -2 + 6 * f }, badge, x2: d.extra ? this._extraText(h, d.extra) : undefined });
     });
     ((this._layoutInfo && this._layoutInfo.subItems) || []).forEach((s) => {
-      const w = s.dev.isSubOther ? this._subOtherW(h, s.dev.parent) : Math.max(0, mecWatts(h, s.dev.entity) || 0);
+      const w = s.dev.isSubOther ? this._subOtherW(h, s.dev.parent) : this._devW(h, s.dev.entity);
       const key = 'sub:' + s.dev.entity;
       const f = Math.min(1, w / (c.device_glow_max > 0 ? c.device_glow_max : 2000));
-      this._flow(key, w, s.fromGrid ? [[1, col.grid]] : mix, dthr);
+      this._flow(key, w, s.fromGrid ? [[1, col.grid]] : s.fromInv ? invMix : mix, dthr);
       this._node(key, { val: this._fmt(w), active: w >= dthr, glow: { blur: 4 + 30 * f, spread: -2 + 6 * f }, x2: s.dev.extra ? this._extraText(h, s.dev.extra) : undefined });
     });
     this._mix = mix;
@@ -2414,7 +2587,7 @@ class MultiEnergyCard extends HTMLElement {
   _memberW(h, m) {
     if (!m) return 0;
     if (m.isSubOther) return this._subOtherW(h, m.parent);
-    return Math.max(0, mecWatts(h, m.entity) || 0);
+    return this._devW(h, m.entity);
   }
 
   // members of a group or parent device split by the display threshold: loads below `hide_below` gather under "Low demand"
@@ -2449,7 +2622,7 @@ class MultiEnergyCard extends HTMLElement {
     const dev = this._expandTarget(key);
     const L = this._layoutInfo;
     const rootKey = (this._openStack && this._openStack.length) ? this._openStack[0] : key;
-    const it = L && (L.items.find((i) => i.dev.entity === rootKey) || L.pins.find((p) => p.dev.entity === rootKey));
+    const it = L && (L.items.find((i) => i.dev.entity === rootKey) || L.pins.find((p) => p.dev.entity === rootKey) || (L.invItems || []).find((i) => i.dev.entity === rootKey));
     const node = this._nodes.get('d:' + rootKey);
     if (!dev || !it || !node) {
       this._open = null;
@@ -2493,7 +2666,7 @@ class MultiEnergyCard extends HTMLElement {
     const lowName = this._t('low_demand');
     const pop = document.createElement('div');
     pop.className = 'pop';
-    const canInfo = !dev.isGroup && !dev.isUnknown && !dev.isSubOther;
+    const canInfo = !dev.isGroup && !dev.isUnknown && !dev.isSubOther && !dev.isVirtualPanel;
     pop.innerHTML =
       '<div class="ph"><button class="pb" type="button" aria-label="Back">←</button><ha-icon></ha-icon><span class="pt"></span><span class="pv"></span>' +
       (canInfo ? '<button class="pi" type="button"></button>' : '') +
@@ -2516,7 +2689,7 @@ class MultiEnergyCard extends HTMLElement {
     const grid = pop.querySelector('.pg');
     const tile = (m, lowTile) => {
       const el = document.createElement('div');
-      el.className = 'pn idle' + (lowTile ? ' lw' : '') + (m && m.isSubOther ? ' subother' : '') + (m && m.hasChildren ? ' hasch' : '') + (m && m.ev ? ' ev' : '');
+      el.className = 'pn idle' + (lowTile ? ' lw' : '') + (m && m.isSubOther ? ' subother' : '') + (m && m.hasChildren ? ' hasch' : '') + (m && m.isPanel ? ' panel' : '') + (m && m.ev ? ' ev' : '');
       el.style.setProperty('--c', (m && m.color) || dev.color);
       el.innerHTML = (m && m.showIcon ? '<ha-icon></ha-icon>' : '') + '<div class="val"></div><div class="nm"></div>' + (m && m.hasChildren ? `<div class="pbdg">${m.realChildCount}</div>` : '');
       if (m && m.showIcon && el.querySelector('ha-icon')) el.querySelector('ha-icon').setAttribute('icon', m.icon);
@@ -2526,6 +2699,7 @@ class MultiEnergyCard extends HTMLElement {
         if (lowTile) return this._toggleLow();
         if (m.isSubOther) return;
         if (m.hasChildren) return this._drillInto(m.entity);
+        if (m.isVirtualPanel) return;
         this._arm();
         this._moreInfo(m.entity);
       });
@@ -2615,7 +2789,7 @@ class MultiEnergyCard extends HTMLElement {
     const W = vb[2], H = vb[3];
     const gx = L.hx + it.x, gy = L.hy + it.y;
     const parR = it.dev.pin ? L.rg : L.r;
-    const outAng = it.dev.pin ? Math.PI : Math.atan2(it.uy, it.ux);
+    const outAng = it.dev.pin ? Math.PI : it.dev.invPin ? (it.dir * Math.PI) / 2 : Math.atan2(it.uy, it.ux);
     const Dm = Math.max(44, L.D * 0.74);
     const rm = Dm / 2;
     const items = shown.slice(0, low.length ? 11 : 12).map((m) => ({
@@ -2673,7 +2847,7 @@ class MultiEnergyCard extends HTMLElement {
     const dev = this._expandTarget(this._open);
     const L = this._layoutInfo;
     const rootKey = (this._openStack && this._openStack.length) ? this._openStack[0] : this._open;
-    const hasRoot = L && (L.items.some((i) => i.dev.entity === rootKey) || L.pins.some((p) => p.dev.entity === rootKey));
+    const hasRoot = L && (L.items.some((i) => i.dev.entity === rootKey) || L.pins.some((p) => p.dev.entity === rootKey) || (L.invItems || []).some((i) => i.dev.entity === rootKey));
     if (!dev || !hasRoot) return this._close();
     if (this._sigOf(dev) !== this._xSig) this._expand();
   }
@@ -2685,10 +2859,10 @@ class MultiEnergyCard extends HTMLElement {
       const f = Math.min(1, w / gmax);
       return { blur: 4 + 30 * f, spread: -2 + 6 * f };
     };
-    const lowW = (this._xLowIds || []).reduce((a, e) => a + Math.max(0, mecWatts(h, e) || 0), 0);
+    const lowW = (this._xLowIds || []).reduce((a, e) => a + this._devW(h, e), 0);
     if (this._xRows) {
       this._xRows.forEach((r) => {
-        const w = r.low ? lowW : r.isSubOther ? this._subOtherW(h, r.parent) : Math.max(0, mecWatts(h, r.entity) || 0);
+        const w = r.low ? lowW : r.isSubOther ? this._subOtherW(h, r.parent) : this._devW(h, r.entity);
         const g = glow(w);
         r.val.textContent = this._fmt(w);
         r.el.classList.toggle('idle', w < dthr);
@@ -2701,7 +2875,7 @@ class MultiEnergyCard extends HTMLElement {
     this._xKeys.forEach((k) => {
       const isLow = k === 'x:__low';
       const id = k.slice(2);
-      const w = isLow ? lowW : id.startsWith('subother:') ? this._subOtherW(h, id.slice(9)) : Math.max(0, mecWatts(h, id) || 0);
+      const w = isLow ? lowW : id.startsWith('subother:') ? this._subOtherW(h, id.slice(9)) : this._devW(h, id);
       this._node(k, { val: this._fmt(w), active: w >= dthr, glow: glow(w), badge: isLow ? this._xLowIds.length : undefined });
       this._flow(k, w, mix, dthr);
     });
@@ -3014,29 +3188,36 @@ const MEC_EDITOR_LABELS = {
   grouping: 'Group loads (by area or label)', group_by: 'Group by', group_labels: 'Only use these labels (optional)', group_expand: 'Show a group\'s members as',
   group_timeout: 'Close an opened group after (0 = never)', group_ungrouped: 'Loads with no group', group_min: 'Smallest group',
   exclude_words: 'Leave out devices with these words in their name (separate with commas)',
-  ev_charger: 'EV / Car Charger (icon & charging highlight)', source_grid: 'Fed from grid directly (above pylon, unnested)', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)', parent: 'Parent device (nest under another meter)',
+  ev_charger: 'EV / Car Charger (icon & charging highlight)', panel: 'Electrical Panel / Distribution Box style', source: 'Feed source (top-level only)', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)', parent: 'Parent device / panel (nest underneath)',
   unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', subdevice_display: 'Sub-devices display', subdevice_other: 'Show unmeasured remainder as "Other" under parent devices', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
 };
+const MEC_SOURCE_OPTS = [
+  { value: 'house', label: 'House (default — on house ring)' },
+  { value: 'inverter', label: 'Hybrid Inverter (separate branch off inverter)' },
+  { value: 'grid', label: 'Grid directly (above pylon, e.g. direct EV)' },
+];
 const mecDeviceSchema = (parentOpts) => [
   { name: 'parent', selector: MEC_SEL(parentOpts) },
+  { name: 'source', selector: MEC_SEL(MEC_SOURCE_OPTS) },
   { type: 'grid', name: '', schema: [{ name: 'name', selector: { text: {} } }, { name: 'icon', selector: { icon: {} } }] },
-  { type: 'grid', name: '', schema: [{ name: 'ev_charger', selector: { boolean: {} } }, { name: 'always_show', selector: { boolean: {} } }] },
-  { name: 'source_grid', selector: { boolean: {} } },
+  { type: 'grid', name: '', schema: [{ name: 'panel', selector: { boolean: {} } }, { name: 'ev_charger', selector: { boolean: {} } }] },
+  { name: 'always_show', selector: { boolean: {} } },
   { name: 'extra', selector: MEC_ENT },
   { name: 'color', selector: { text: {} } },
 ];
 const mecDevToForm = (d) => {
   d = typeof d === 'string' ? { entity: d } : d || {};
   const { source, enabled, ...rest } = d;
-  return { parent: '', ...rest, source_grid: source === 'grid' };
+  const isVirt = mecIsVirtualPanel(d.entity);
+  return { parent: '', source: source === 'grid' || source === 'inverter' ? source : 'house', panel: isVirt || !!d.panel, ...rest };
 };
 const mecFormToDev = (f) => {
-  const { source_grid, ...rest } = f;
+  const { source, ...rest } = f;
   const o = {};
   Object.entries(rest).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '' && v !== false) o[k] = v;
   });
-  if (source_grid && !o.parent) o.source = 'grid';
+  if ((source === 'grid' || source === 'inverter') && !o.parent) o.source = source;
   return o;
 };
 const mecEntId = (d) => (typeof d === 'string' ? d : d && d.entity);
@@ -3086,6 +3267,10 @@ class MultiEnergyCardEditor extends HTMLElement {
         h4{margin:18px 0 6px;font-size:1em;font-weight:500}
         .hint{color:var(--secondary-text-color);font-size:.85em;margin:2px 0 6px}
         .flt{box-sizing:border-box;width:100%;margin:6px 0;padding:6px 8px;font:inherit;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px}
+        .add-panel{display:flex;gap:6px;margin:8px 0 4px}
+        .add-panel input{flex:1;min-width:0;box-sizing:border-box;padding:6px 8px;font:inherit;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px}
+        .add-panel button{flex:none;font:inherit;font-weight:500;cursor:pointer;padding:6px 12px;border-radius:8px;border:1px solid var(--primary-color,#4e8cff);background:rgba(78,140,255,.12);color:var(--primary-text-color)}
+        .add-panel button:hover{background:rgba(78,140,255,.24)}
         .dl{max-height:560px;overflow:auto}
         .root-drop{display:none;margin:4px 0 6px;padding:8px 10px;border:2px dashed var(--divider-color,#666);border-radius:8px;text-align:center;font-size:.85em;color:var(--secondary-text-color);transition:border-color .15s,background .15s,color .15s}
         .root-drop.show{display:block}
@@ -3102,8 +3287,10 @@ class MultiEnergyCardEditor extends HTMLElement {
         .dh input{flex:none;width:18px;height:18px}
         .dh .t{min-width:0;flex:1}.dh .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .dh .i{color:var(--secondary-text-color);font-size:.8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .dh .unnest{flex:none;font:inherit;font-size:.8em;cursor:pointer;background:transparent;color:var(--secondary-text-color);border:1px solid var(--divider-color,#555);border-radius:6px;padding:2px 6px}
+        .dh .unnest,.dh .delbtn{flex:none;font:inherit;font-size:.8em;cursor:pointer;background:transparent;color:var(--secondary-text-color);border:1px solid var(--divider-color,#555);border-radius:6px;padding:2px 6px}
         .dh .unnest:hover{color:var(--primary-text-color);border-color:var(--primary-color,#4e8cff)}
+        .dh .delbtn:hover{color:#ff5252;border-color:#ff5252}
+        .dh .tag{display:inline-block;font-size:.72em;padding:0 5px;border-radius:5px;border:1px solid var(--divider-color,#555);color:var(--secondary-text-color);margin-left:5px;vertical-align:middle}
         .dv.off .n{opacity:.55;text-decoration:line-through}
         .dv details{margin:2px 0 6px 32px}
         .dv summary{cursor:pointer;color:var(--secondary-text-color);font-size:.9em;padding:2px 0}
@@ -3113,7 +3300,8 @@ class MultiEnergyCardEditor extends HTMLElement {
       <div class="pane" data-p="power"><div class="f"></div></div>
       <div class="pane" data-p="devices">
         <div class="f"></div>
-        <div class="hint">Every power sensor the card can use. Tick a sensor to show it, or drag a device onto another device to nest it underneath (e.g. sub-meters under a main meter). You can also set the Parent device inside Options.</div>
+        <div class="hint">Every power sensor and custom Panel / Box. Drag any device onto a Panel or another meter to nest it underneath. Virtual panels automatically sum the power of their devices; metered panels read their own sensor.</div>
+        <div class="add-panel"><input class="pnl-in" type="text" placeholder="New Panel / Box name (e.g. Bahçe Panosu, Ev Panosu)"><button class="pnl-btn" type="button">+ Add Panel / Box</button></div>
         <div class="exw"></div>
         <input class="flt" type="search" placeholder="Filter">
         <div class="root-drop">Drop here to move back to top level</div>
@@ -3165,6 +3353,16 @@ class MultiEnergyCardEditor extends HTMLElement {
       this._dragId = null;
       if (id) this._setParent(id, '');
     });
+    const pnlIn = this._root.querySelector('.pnl-in');
+    const pnlBtn = this._root.querySelector('.pnl-btn');
+    const doAddPanel = () => {
+      const name = (pnlIn.value || '').trim();
+      if (!name) return;
+      pnlIn.value = '';
+      this._addPanel(name);
+    };
+    pnlBtn.addEventListener('click', doAddPanel);
+    pnlIn.addEventListener('keydown', (e) => e.key === 'Enter' && doAddPanel());
     this._root.querySelector('.flt').addEventListener('input', () => this._devices_render());
     this._addForm = document.createElement('ha-form');
     this._addForm.schema = [{ name: 'entity', selector: { entity: {} } }];
@@ -3265,7 +3463,7 @@ class MultiEnergyCardEditor extends HTMLElement {
     const by = new Map();
     let none = 0;
     this._model()
-      .filter((r) => r.on && !(r.d && typeof r.d === 'object' && (r.d.source === 'grid' || r.d.parent)))
+      .filter((r) => r.on && !mecIsVirtualPanel(r.id) && !(r.d && typeof r.d === 'object' && (r.d.source === 'grid' || r.d.source === 'inverter' || r.d.parent)))
       .forEach((r) => {
         const g = mecGroupOf(this._hass, r.id, cfg);
         if (!g) none++;
@@ -3310,14 +3508,15 @@ class MultiEnergyCardEditor extends HTMLElement {
     });
     const rows = [...ids].map((id) => {
       const s = st[id];
-      const name = (s && s.attributes && s.attributes.friendly_name) || id;
       const d = entries.get(id);
-      const pat = ex.find((x) => (st[x] ? x === id : id.includes(x) || name.toLowerCase().includes(x))); // same rule as the card
+      const isVirt = mecIsVirtualPanel(id);
+      const name = (isVirt && d && typeof d === 'object' && d.name) || (s && s.attributes && s.attributes.friendly_name) || (isVirt ? id.slice(6) : id);
+      const pat = isVirt ? null : ex.find((x) => (st[x] ? x === id : id.includes(x) || name.toLowerCase().includes(x))); // same rule as the card
       const viaPattern = !!pat && pat !== id && d === undefined; // patterns only act on discovery, never on a configured device
       const on = d !== undefined ? !(typeof d === 'object' && d.enabled === false) : auto && !pat;
-      return { id, name, d, on, viaPattern, pat };
+      return { id, name, d, on, viaPattern, pat, isVirt };
     });
-    rows.sort((a, b) => a.name.localeCompare(b.name));
+    rows.sort((a, b) => (a.isVirt === b.isVirt ? a.name.localeCompare(b.name) : a.isVirt ? -1 : 1));
     return rows;
   }
 
@@ -3382,7 +3581,10 @@ class MultiEnergyCardEditor extends HTMLElement {
     }
     if (this._badge) this._badge.textContent = all.filter((r) => r.on).length;
     // rebuild only when the list, ticks, or nesting hierarchy change, so typing in an option is never interrupted
-    const sig = ordered.map((r) => r.id + (r.on ? '+' : '-') + (r.viaPattern ? 'p' : '') + '>' + r.parent + '@' + r.depth).join(',') + '|' + !!this._cfg.auto_discover + '|' + (q ? 'q' : '');
+    const sig = ordered.map((r) => {
+      const obj = r.d && typeof r.d === 'object' ? r.d : null;
+      return r.id + (r.on ? '+' : '-') + (r.viaPattern ? 'p' : '') + (obj && obj.panel ? 'B' : '') + (obj && obj.source ? ':' + obj.source : '') + '>' + r.parent + '@' + r.depth;
+    }).join(',') + '|' + !!this._cfg.auto_discover + '|' + (q ? 'q' : '');
     if (sig !== this._devSig) {
       this._devSig = sig;
       this._dl.textContent = '';
@@ -3438,8 +3640,29 @@ class MultiEnergyCardEditor extends HTMLElement {
     const t = document.createElement('div');
     t.className = 't';
     t.innerHTML = '<div class="n"></div><div class="i"></div>';
-    t.querySelector('.n').textContent = (r.d && typeof r.d === 'object' && r.d.name) || r.name;
-    t.querySelector('.i').textContent = r.id + (r.parentName ? ` · ↳ ${r.parentName}` : '') + (r.viaPattern ? ` · excluded by "${r.pat}" in YAML` : '');
+    const obj = r.d && typeof r.d === 'object' ? r.d : null;
+    const isPnl = r.isVirt || !!(obj && obj.panel);
+    const src = obj && obj.source;
+    const nEl = t.querySelector('.n');
+    nEl.textContent = (obj && obj.name) || r.name;
+    if (isPnl) {
+      const tg = document.createElement('span');
+      tg.className = 'tag';
+      tg.textContent = r.isVirt ? '▣ Panel (auto)' : '▣ Panel';
+      nEl.appendChild(tg);
+    }
+    if (src === 'inverter') {
+      const tg = document.createElement('span');
+      tg.className = 'tag';
+      tg.textContent = 'Inverter';
+      nEl.appendChild(tg);
+    } else if (src === 'grid') {
+      const tg = document.createElement('span');
+      tg.className = 'tag';
+      tg.textContent = 'Grid';
+      nEl.appendChild(tg);
+    }
+    t.querySelector('.i').textContent = (r.isVirt ? 'Virtual distribution panel' : r.id) + (r.parentName ? ` · ↳ ${r.parentName}` : '') + (r.viaPattern ? ` · excluded by "${r.pat}" in YAML` : '');
     head.append(cb, t);
     if (r.parent) {
       const un = document.createElement('button');
@@ -3453,6 +3676,19 @@ class MultiEnergyCardEditor extends HTMLElement {
         this._setParent(r.id, '');
       });
       head.appendChild(un);
+    }
+    if (r.isVirt) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delbtn';
+      del.textContent = '✕';
+      del.title = 'Delete panel (devices inside return to top level)';
+      del.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._removePanel(r.id);
+      });
+      head.appendChild(del);
     }
     cb.addEventListener('change', () => this._setInclude(r.id, cb.checked));
     // Drag-and-drop to nest one device under another
@@ -3598,18 +3834,50 @@ class MultiEnergyCardEditor extends HTMLElement {
     this._commit(devs, ex);
   }
 
+  _addPanel(name) {
+    const trMap = { ç: 'c', ğ: 'g', ı: 'i', İ: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'c', Ğ: 'g', Ö: 'o', Ş: 's', Ü: 'u' };
+    const slug = String(name)
+      .replace(/[çğıİöşüÇĞÖŞÜ]/g, (ch) => trMap[ch] || ch)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '') || 'panel';
+    const devs = this._devices().slice();
+    const existing = new Set(devs.map((d) => mecEntId(d)));
+    let id = 'panel:' + slug;
+    let n = 2;
+    while (existing.has(id)) id = `panel:${slug}_${n++}`;
+    devs.unshift({ entity: id, name, panel: true, always_show: true });
+    this._commit(devs, this._excl());
+  }
+
+  _removePanel(panelId) {
+    const devs = this._devices()
+      .filter((d) => mecEntId(d) !== panelId)
+      .map((d) => {
+        if (d && typeof d === 'object' && d.parent === panelId) {
+          const { parent, ...rest } = d;
+          return Object.keys(rest).length === 1 ? rest.entity : rest;
+        }
+        return d;
+      });
+    this._commit(devs, this._excl());
+  }
+
   // editing a sensor's options
   _setOptions(id, value) {
     const auto = !!this._cfg.auto_discover;
     const devs = this._devices().slice();
     const i = devs.findIndex((d) => mecEntId(d) === id);
     const prev = i >= 0 && typeof devs[i] === 'object' ? devs[i] : {};
+    const prevSrc = prev.source || 'house';
     const nextVal = { ...value, entity: id };
-    // Allow explicit switching between grid-fed (above pylon) and nested under a parent
-    if (nextVal.source_grid && prev.source !== 'grid' && nextVal.parent) delete nextVal.parent;
-    else if (nextVal.parent && nextVal.parent !== prev.parent && nextVal.source_grid) nextVal.source_grid = false;
+    const nextSrc = nextVal.source || 'house';
+    // Allow clean switching between top-level feed source (inverter/grid) and nesting under a parent
+    if ((nextSrc === 'grid' || nextSrc === 'inverter') && nextSrc !== prevSrc && nextVal.parent) delete nextVal.parent;
+    else if (nextVal.parent && nextVal.parent !== prev.parent && nextSrc !== 'house') nextVal.source = 'house';
     const o = mecFormToDev(nextVal);
-    const plain = Object.keys(o).length === 1;
+    if (mecIsVirtualPanel(id)) o.panel = true;
+    const plain = Object.keys(o).length === 1 && !mecIsVirtualPanel(id);
     if (plain && auto) {
       if (i >= 0) devs.splice(i, 1);
     } else {
