@@ -678,7 +678,7 @@ class MultiEnergyCard extends HTMLElement {
       battery_charge: 'sensor.battery_charge_power',
       battery_discharge: 'sensor.battery_discharge_power',
       battery_soc: 'sensor.battery_soc',
-      devices: [{ entity: 'sensor.ev_charger_power', name: 'Car Charger', source: 'grid' }],
+      devices: [],
     };
   }
 
@@ -1325,48 +1325,152 @@ class MultiEnergyCard extends HTMLElement {
     const pad = 10 * u;
     const EX = 45; // half-angle (deg) of the empty wedge on the left, kept clear for the grid/battery wires
     const span = 360 - 2 * EX;
-    const R1 = 1.85 * D;
-    const R2 = R1 + D + 40 * u;
-    const sigMin = (2 * Math.asin(Math.min(1, (D + 10 * u) / (2 * R1))) * 180) / Math.PI;
-    const cap = Math.max(1, Math.floor(span / sigMin));
-    const nIn = Math.min(ring.length, cap);
-    const nOut = Math.min(ring.length - nIn, 2 * Math.max(0, nIn - 1)); // up to two outer nodes per gap
-    const sig = nIn ? span / nIn : span;
+    let R1 = 1.85 * D;
+    let R2 = R1 + D + 40 * u;
     const rad = (d) => (d * Math.PI) / 180;
+    const subAlways = (this._c && this._c.subdevice_display ? this._c.subdevice_display : 'always') === 'always';
+    const visKidsOf = (dev) => (dev && dev.hasChildren ? (dev.children || []).filter((k) => k.vis || k.always_show) : []);
+    const hasRingSubs = subAlways && ring.some((d) => visKidsOf(d).length > 0);
 
     const items = [];
-    const mk = (dev, theta, R) => {
-      if (!dev) return; // an idle load's held position: leave the space empty
-      const t = rad(theta);
-      items.push({ dev, R, ux: Math.cos(t), uy: Math.sin(t), x: R * Math.cos(t), y: R * Math.sin(t) });
-    };
-    for (let i = 0; i < nIn; i++) mk(ring[i], 180 + EX + (i + 0.5) * sig, R1);
-    // outer ring: one connector per gap between inner nodes. With few outer nodes each gap
-    // carries one straight spoke; beyond that, spokes switch to a trunk that forks into two curves.
-    const G = Math.max(0, nIn - 1);
     const trunks = [];
-    if (nOut > 0 && G > 0) {
-      const counts = new Array(G).fill(nOut > G ? 1 : 0);
-      const extra = nOut > G ? nOut - G : nOut;
-      for (let j = 0; j < extra; j++) counts[Math.floor(((j + 0.5) * G) / extra)] += 1;
-      const Rs = R1 + r + 8 * u; // split radius, just clear of the inner ring
-      const dl = sig / 4;
-      let k = nIn;
-      for (let g = 0; g < G; g++) {
-        const a = 180 + EX + (g + 1) * sig;
-        if (counts[g] === 1) {
-          mk(ring[k++], a, R2);
-        } else if (counts[g] === 2) {
-          const t = rad(a);
-          const tr = { key: 'tr:' + g, ux: Math.cos(t), uy: Math.sin(t), Rs, entities: [] };
-          for (const sgn of [-1, 1]) {
-            const dv = ring[k++];
-            if (!dv) continue;
-            mk(dv, a + sgn * dl, R2);
-            items[items.length - 1].fork = tr;
-            tr.entities.push(dv.entity);
+    const subItems = [];
+    let dropped = 0;
+
+    if (hasRingSubs) {
+      // Disjoint-wedge radial tree layout: every top-level ring device owns an exclusive polar wedge
+      // around the hub, and all of its nested sub-devices stay strictly inside that wedge at outer radii,
+      // so no wire can ever cross under another device or sibling sub-device.
+      const subD = (depth) => Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
+      const subR = (depth) => subD(depth) / 2;
+      const ringRadiusAt = (rRoot, depth) => {
+        let R = rRoot;
+        for (let d = 1; d <= depth; d++) {
+          const prevR = d === 1 ? r : subR(d - 1);
+          R += prevR + subR(d) + (d === 1 ? 28 : 24) * u;
+        }
+        return R;
+      };
+      const needSubAng = (dev, rRoot, depth) => {
+        const Rc = ringRadiusAt(rRoot, depth);
+        const own = 2 * Math.asin(Math.min(0.98, (subD(depth) + 10 * u) / (2 * Rc)));
+        const kids = visKidsOf(dev);
+        if (!kids.length) return own;
+        const kidsSum = kids.reduce((a, k) => a + needSubAng(k, rRoot, depth + 1), 0);
+        return Math.max(own, kidsSum);
+      };
+      const needSlotAng = (dev, rRoot) => {
+        const selfA = 2 * Math.asin(Math.min(0.98, (D + 12 * u) / (2 * rRoot)));
+        const kids = visKidsOf(dev);
+        if (!kids.length) return selfA;
+        const kidsSum = kids.reduce((a, k) => a + needSubAng(k, rRoot, 1), 0);
+        return Math.max(selfA, kidsSum);
+      };
+      const spanRad = rad(span);
+      const startRad = rad(180 + EX);
+      const nSlots = ring.length;
+      if (nSlots > 0) {
+        // Grow R1 just enough that every root node and its full sub-device fan fit inside disjoint wedges
+        for (let step = 0; step < 30; step++) {
+          const tot = ring.reduce((a, d) => a + needSlotAng(d, R1), 0);
+          if (tot <= spanRad * 0.99 || R1 >= 4.4 * D) break;
+          R1 *= 1.06;
+        }
+        R2 = R1 + D + 40 * u;
+        const needs = ring.map((d) => needSlotAng(d, R1));
+        const totNeed = needs.reduce((a, b) => a + b, 0) || 1;
+        const extraSlack = Math.max(0, spanRad - totNeed);
+        // Distribute any leftover arc evenly so single/few devices stay balanced across the 270 deg arc
+        const wedges = needs.map((w) => (totNeed > spanRad ? (w / totNeed) * spanRad : w + extraSlack / nSlots));
+
+        const placeSubWedge = (parNode, dev, w0, w1, depth, fromGrid) => {
+          const kids = visKidsOf(dev);
+          if (!kids.length) return;
+          const Dc = subD(depth);
+          const rc = Dc / 2;
+          let Rc = ringRadiusAt(R1, depth);
+          const kNeeds = kids.map((k) => needSubAng(k, R1, depth));
+          const kTot = kNeeds.reduce((a, b) => a + b, 0) || 0.01;
+          const avail = Math.max(0.01, w1 - w0);
+          // Keep siblings naturally tight when wedge has excess slack, but never exceed [w0, w1]
+          const used = Math.min(avail, kTot * 1.08);
+          const halfUsed = used / 2;
+          // If a parent has a very wide fan, push its children slightly further out so rays enter steeply and never graze neighbours
+          if (halfUsed > 0.5) Rc += (halfUsed - 0.5) * 65 * u;
+          const mid = (w0 + w1) / 2;
+          let curA = mid - halfUsed;
+          kids.forEach((kd, idx) => {
+            const swA = (kNeeds[idx] / kTot) * used;
+            const a = curA + swA / 2;
+            const node = {
+              dev: kd,
+              par: parNode,
+              D: Dc,
+              r: rc,
+              x: Rc * Math.cos(a),
+              y: Rc * Math.sin(a),
+              depth,
+              fromGrid,
+            };
+            subItems.push(node);
+            placeSubWedge(node, kd, curA, curA + swA, depth + 1, fromGrid);
+            curA += swA;
+          });
+        };
+
+        let curA = startRad;
+        for (let i = 0; i < nSlots; i++) {
+          const w = wedges[i];
+          const mid = curA + w / 2;
+          const dev = ring[i];
+          if (dev) {
+            const it = { dev, R: R1, ux: Math.cos(mid), uy: Math.sin(mid), x: R1 * Math.cos(mid), y: R1 * Math.sin(mid) };
+            items.push(it);
+            placeSubWedge({ x: it.x, y: it.y, r }, dev, curA, curA + w, 1, false);
           }
-          if (tr.entities.length) trunks.push(tr);
+          curA += w;
+        }
+      }
+    } else {
+      const sigMin = (2 * Math.asin(Math.min(1, (D + 10 * u) / (2 * R1))) * 180) / Math.PI;
+      const cap = Math.max(1, Math.floor(span / sigMin));
+      const nIn = Math.min(ring.length, cap);
+      const nOut = Math.min(ring.length - nIn, 2 * Math.max(0, nIn - 1)); // up to two outer nodes per gap
+      const sig = nIn ? span / nIn : span;
+      dropped = ring.length - nIn - nOut;
+
+      const mk = (dev, theta, R) => {
+        if (!dev) return; // an idle load's held position: leave the space empty
+        const t = rad(theta);
+        items.push({ dev, R, ux: Math.cos(t), uy: Math.sin(t), x: R * Math.cos(t), y: R * Math.sin(t) });
+      };
+      for (let i = 0; i < nIn; i++) mk(ring[i], 180 + EX + (i + 0.5) * sig, R1);
+      // outer ring: one connector per gap between inner nodes. With few outer nodes each gap
+      // carries one straight spoke; beyond that, spokes switch to a trunk that forks into two curves.
+      const G = Math.max(0, nIn - 1);
+      if (nOut > 0 && G > 0) {
+        const counts = new Array(G).fill(nOut > G ? 1 : 0);
+        const extra = nOut > G ? nOut - G : nOut;
+        for (let j = 0; j < extra; j++) counts[Math.floor(((j + 0.5) * G) / extra)] += 1;
+        const Rs = R1 + r + 8 * u; // split radius, just clear of the inner ring
+        const dl = sig / 4;
+        let k = nIn;
+        for (let g = 0; g < G; g++) {
+          const a = 180 + EX + (g + 1) * sig;
+          if (counts[g] === 1) {
+            mk(ring[k++], a, R2);
+          } else if (counts[g] === 2) {
+            const t = rad(a);
+            const tr = { key: 'tr:' + g, ux: Math.cos(t), uy: Math.sin(t), Rs, entities: [] };
+            for (const sgn of [-1, 1]) {
+              const dv = ring[k++];
+              if (!dv) continue;
+              mk(dv, a + sgn * dl, R2);
+              items[items.length - 1].fork = tr;
+              tr.entities.push(dv.entity);
+            }
+            if (tr.entities.length) trunks.push(tr);
+          }
         }
       }
     }
@@ -1401,8 +1505,8 @@ class MultiEnergyCard extends HTMLElement {
     // Vertical placement. `house_position: grid` (default) keeps the house level with the pylon. `auto` moves it to where
     // the column and the ring overlap best, so the card is as short as it can be; among equally short placements the one
     // closest to the pylon's row wins (a level grid wire).
-    const ringTop = Math.min(-hr, ...items.map((it) => it.y - r));
-    const ringBot = Math.max(hr, ...items.map((it) => it.y + r));
+    const ringTop = Math.min(-hr, ...items.map((it) => it.y - r), ...subItems.map((s) => s.y - s.r));
+    const ringBot = Math.max(hr, ...items.map((it) => it.y + r), ...subItems.map((s) => s.y + s.r));
     const lo0 = colBot0 - colTop0 <= ringBot - ringTop ? ringTop - colTop0 : ringBot - colBot0;
     const hi0 = colBot0 - colTop0 <= ringBot - ringTop ? ringBot - colBot0 : ringTop - colTop0;
     const gy = this._c && this._c.house_position === 'auto' ? Math.max(Math.min(lo0, hi0), Math.min(Math.max(lo0, hi0), 0)) : 0; // pylon row relative to the hub
@@ -1419,10 +1523,12 @@ class MultiEnergyCard extends HTMLElement {
     // where the battery wire leaves: the right side of a single battery, or the right end of the bus nearer the hub
     const batAy = !hasBat ? 0 : multi ? (Math.abs(busT) <= Math.abs(busB) ? busT : busB) : Math.max(by0 + 14 * u, Math.min(by1 - 14 * u, 0));
 
-    // Horizontal placement: clear of the ring, and far enough left that the grid and battery wires stay shallow
+    // Horizontal placement: clear of BOTH the ring AND any ring sub-devices, and far enough left that wires stay shallow
     const solT = hasSolar ? blk.solar.t - row0 + gy : 0; // panel top, relative to the hub
     const tanW = Math.tan((32 * Math.PI) / 180);
-    const minLeft = items.length ? Math.min(...items.map((it) => it.x - r)) : -(hr + 10 * u);
+    const minLeft = items.length || subItems.length
+      ? Math.min(...items.map((it) => it.x - r), ...subItems.map((s) => s.x - s.r))
+      : -(hr + 10 * u);
     const colHalfR = Math.max(pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0);
     let inv = null;
     let xc;
@@ -1430,7 +1536,7 @@ class MultiEnergyCard extends HTMLElement {
       const iw = 76 * u;
       const ih = 82 * u;
       const iy = 0;
-      const ix = Math.min(minLeft - 26 * u - iw / 2, -(hr + iw / 2 + 44 * u));
+      const ix = Math.min(minLeft - 28 * u - iw / 2, -(hr + iw / 2 + 44 * u));
       inv = { x: ix, y: iy, w: iw, h: ih };
       const invL = ix - iw / 2;
       xc = Math.min(
@@ -1463,93 +1569,30 @@ class MultiEnergyCard extends HTMLElement {
     const laneX = xc - colHalfL - 14 * u;
     const lane = (!hasInv && hasBat && !gbAdj) || sbLane;
 
-    // Always-visible nested sub-devices: fan outward from their parent node, with obstacle avoidance
-    const subItems = [];
-    if ((this._c && this._c.subdevice_display ? this._c.subdevice_display : 'always') === 'always') {
-      const placeKids = (parNode, dev, baseAng, depth, fromGrid) => {
-        if (!dev || !dev.hasChildren) return;
-        const visKids = (dev.children || []).filter((k) => k.vis || k.always_show);
+    // Sub-devices of grid-fed pinned loads (if any) fan cleanly to the left of the column
+    if (subAlways && pins.length) {
+      const placePinKids = (parNode, dev, baseAng, depth) => {
+        const visKids = visKidsOf(dev);
         if (!visKids.length) return;
         const Dc = Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
         const rc = Dc / 2;
         const m = visKids.length;
         let dist = parNode.r + rc + 24 * u;
         const minStep = (dd) => 2 * Math.asin(Math.min(0.95, (Dc + 8 * u) / (2 * dd)));
-        while (m > 1 && (m - 1) * minStep(dist) > 2.3) dist *= 1.08;
+        while (m > 1 && (m - 1) * minStep(dist) > 2.0) dist *= 1.08;
         const step = m > 1 ? Math.max(minStep(dist), 0.44) : 0;
         visKids.forEach((kd, idx) => {
           const a = baseAng + (idx - (m - 1) / 2) * step;
           const node = {
-            dev: kd,
-            par: parNode,
-            D: Dc,
-            r: rc,
-            x: parNode.x + dist * Math.cos(a),
-            y: parNode.y + dist * Math.sin(a),
-            depth,
-            fromGrid,
+            dev: kd, par: parNode, D: Dc, r: rc,
+            x: parNode.x + dist * Math.cos(a), y: parNode.y + dist * Math.sin(a),
+            depth, fromGrid: true,
           };
           subItems.push(node);
-          placeKids(node, kd, a, depth + 1, fromGrid);
+          placePinKids(node, kd, a, depth + 1);
         });
       };
-      items.forEach((it) => {
-        const par = { x: it.x, y: it.y, r };
-        placeKids(par, it.dev, Math.atan2(it.y, it.x), 1, false);
-      });
-      pins.forEach((p) => {
-        const par = { x: p.x, y: p.y, r: rg };
-        placeKids(par, p.dev, Math.PI, 1, true);
-      });
-      if (subItems.length) {
-        const obs = [
-          { x: 0, y: 0, r: hr },
-          { x: xc, y: (pTopH + pBotH) / 2, r: Math.max(pw / 2, (pBotH - pTopH) / 2) },
-          ...pins.map((p) => ({ x: p.x, y: p.y, r: rg })),
-          ...items.map((it) => ({ x: it.x, y: it.y, r })),
-        ];
-        if (hasBat) obs.push({ x: xc, y: (by0 + by1) / 2, r: Math.max((multi ? Wb : bw) / 2, (by1 - by0) / 2) });
-        if (sol) obs.push({ x: xc, y: sol.t + sol.h / 2, r: Math.max(sol.w / 2, sol.h / 2) });
-        if (inv) obs.push({ x: inv.x, y: inv.y, r: Math.max(inv.w, inv.h) / 2 });
-        for (let iter = 0; iter < 45; iter++) {
-          let moved = false;
-          for (let i = 0; i < subItems.length; i++) {
-            const s = subItems[i];
-            // keep clear of own parent
-            let dx = s.x - s.par.x, dy = s.y - s.par.y, d = Math.hypot(dx, dy) || 0.01;
-            const minPar = s.par.r + s.r + 14 * u;
-            if (d < minPar - 0.5) {
-              s.x = s.par.x + (dx / d) * minPar;
-              s.y = s.par.y + (dy / d) * minPar;
-              moved = true;
-            }
-            // keep clear of all fixed obstacles
-            for (let k = 0; k < obs.length; k++) {
-              const o = obs[k];
-              dx = s.x - o.x; dy = s.y - o.y; d = Math.hypot(dx, dy) || 0.01;
-              const need = o.r + s.r + 8 * u;
-              if (d < need - 0.5) {
-                s.x = o.x + (dx / d) * need;
-                s.y = o.y + (dy / d) * need;
-                moved = true;
-              }
-            }
-            // keep clear of sibling sub-items
-            for (let j = i + 1; j < subItems.length; j++) {
-              const t = subItems[j];
-              dx = t.x - s.x; dy = t.y - s.y; d = Math.hypot(dx, dy) || 0.01;
-              const need = s.r + t.r + 8 * u;
-              if (d < need - 0.5) {
-                const push = (need - d) / 2, ux = dx / d, uy = dy / d;
-                s.x -= ux * push; s.y -= uy * push;
-                t.x += ux * push; t.y += uy * push;
-                moved = true;
-              }
-            }
-          }
-          if (!moved) break;
-        }
-      }
+      pins.forEach((p) => placePinKids({ x: p.x, y: p.y, r: rg }, p.dev, Math.PI, 1));
     }
 
     const boxes = [];
@@ -1575,7 +1618,7 @@ class MultiEnergyCard extends HTMLElement {
       u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, inv, items, pins, trunks, subItems, R1, R2,
       nb, multi, bgap, busH, Wb, busT, busB,
       order, sbAdj, sbLane, gbAdj, pinsBelow, readUnder, laneX,
-      dropped: ring.length - nIn - nOut,
+      dropped,
       needW: maxX - minX + 2 * pad, H: maxY - minY + 2 * pad,
       ox: pad - minX, oy: pad - minY,
     };
