@@ -145,7 +145,9 @@ devices:
 | `grid_extra`, `solar_extra`, `house_extra`, `battery_extra` | | Optional second sensor shown in a small circle on the pylon, solar panel, house or battery (see [Extra readings](#extra-readings)). Batteries 2 and 3 take `extra` inside `batteries:` |
 | `extra_size` | `small` | Text size of the extra readings: `small`, or `large` (2 px bigger) |
 | `kw_decimals` | `1` | Decimal places for readings of 1 kW or more: `1` (1.2 kW) or `2` (1.23 kW) |
-| `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions, so a card twice as wide is twice as tall. `1` = never enlarge beyond the natural size |
+| `fit_screen` | `true` | Automatically scale the diagram to fit both card width and available screen height (prevents vertical scrolling on wall tablets, kiosks, and monitors) |
+| `max_height` | `0` | Optional fixed maximum diagram height in pixels (`0` = automatic screen fit when `fit_screen: true`) |
+| `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions. `1` = never enlarge beyond the natural size |
 | `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
 | `battery_name` | | Optional name shown on the battery (with several batteries the default is "Battery 1", "Battery 2"...) |
 | `batteries` | | Up to two more batteries (see [Several batteries](#several-batteries)), each with `name`, `charge`, `discharge`, `soc` and `inverter_limit` |

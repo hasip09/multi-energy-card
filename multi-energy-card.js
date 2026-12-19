@@ -232,7 +232,7 @@ const mecIsVirtualPanel = (id) => typeof id === 'string' && id.startsWith('panel
 // direct solar -> battery sensors: battery 1's `solar_battery` plus one optional `solar_battery` on each of `batteries:` 2 and 3
 const mecSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
 const mecHasInverter = (c) => !!(c && (c.inverter || c.inverter_power));
-const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, mecHasInverter(c), String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
+const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, mecHasInverter(c), c.fit_screen !== false, Number(c.max_height) || 0, String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
 // Left column order, top to bottom. `column_order` takes a list or a comma-separated string of solar, battery, grid;
 // parts that are not configured are skipped and missing ones are appended in the default order.
 const mecColumnOrder = (c, hasSolar, hasBat, hasSB) => {
@@ -632,6 +632,8 @@ class MultiEnergyCard extends HTMLElement {
       speed: 1, // pulse speed multiplier
       pulse_spacing: 26, // px between pulses (at the card's natural size)
       extra_size: 'small', // size of the second-reading circles: small | large (text 2px bigger)
+      fit_screen: true, // automatically scale card so its full height fits on screen without scrolling
+      max_height: 0, // optional fixed max diagram height in px (0 = automatic viewport fit when fit_screen is on)
       max_scale: 3, // the card may grow up to this many times its natural size on a wide screen (1 = never)
       inverter: false, // optional hybrid inverter node between grid/solar/battery and house
       inverter_power: '', // optional sensor for inverter power (W); if blank, computed from power passing through
@@ -707,6 +709,7 @@ class MultiEnergyCard extends HTMLElement {
   connectedCallback() {
     if (this._stage) {
       this._ro.observe(this._stage);
+      if (this._onWinResize && typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', this._onWinResize);
       this._start();
     }
   }
@@ -716,6 +719,7 @@ class MultiEnergyCard extends HTMLElement {
     clearTimeout(this._openT);
     this._open = null;
     if (this._ro) this._ro.disconnect();
+    if (this._onWinResize && typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', this._onWinResize);
     cancelAnimationFrame(this._raf);
     this._raf = 0;
     this._last = 0;
@@ -883,14 +887,19 @@ class MultiEnergyCard extends HTMLElement {
     const t = this._root.querySelector('.title');
     t.textContent = this._c.title || '';
     t.style.display = this._c.title ? '' : 'none';
-    this._ro = new ResizeObserver(() => {
+    const onResize = () => {
       if (this._roRaf) return;
       this._roRaf = requestAnimationFrame(() => {
         this._roRaf = 0;
         this._update();
       });
-    });
+    };
+    this._onWinResize = onResize;
+    this._ro = new ResizeObserver(onResize);
     this._ro.observe(this._stage);
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', onResize);
+    // re-measure viewport top once HA finishes layout
+    requestAnimationFrame(() => this._update());
     this._start();
   }
 
@@ -1283,6 +1292,23 @@ class MultiEnergyCard extends HTMLElement {
     return pf + '(' + vis.map((k) => k.entity + this._subTreeKey(k)).join(',') + ')';
   }
 
+  // Available height (px) for the diagram stage when `fit_screen` or `max_height` is active.
+  _availHeight() {
+    const c = this._c || {};
+    const explicit = Number(c.max_height);
+    if (explicit > 0) return Math.max(200, explicit);
+    if (c.fit_screen === false) return 0;
+    const vh = (typeof window !== 'undefined' && window.innerHeight) || 0;
+    if (!vh) return 0;
+    let top = 0;
+    if (this._stage && typeof this._stage.getBoundingClientRect === 'function') {
+      const r = this._stage.getBoundingClientRect();
+      if (r && r.top >= 0 && r.top < vh * 0.48) top = r.top;
+    }
+    const usable = top > 0 ? vh - top - 24 : vh * 0.88 - 24;
+    return Math.max(280, Math.round(usable));
+  }
+
   // ------------------------------------------------------------- update
   _update() {
     const h = this._hass;
@@ -1291,15 +1317,16 @@ class MultiEnergyCard extends HTMLElement {
     const slots = this._assignSlots(h, vis.filter((d) => !d.pin && !d.invPin)); // ring positions; null = held but idle
     const devs = vis.filter((d) => d.pin || d.invPin).concat(slots.filter(Boolean));
     const W = Math.max(240, this._stage.clientWidth || 360);
+    const availH = this._availHeight();
     const key = [
-      Math.round(W / 8), this._batts().length, c0(this._c),
+      Math.round(W / 8), Math.round(availH / 8), this._batts().length, c0(this._c),
       devs.filter((d) => d.pin).map((d) => d.entity + '*' + this._subTreeKey(d)).join(','),
       devs.filter((d) => d.invPin).map((d) => d.entity + '^' + this._subTreeKey(d)).join(','),
       slots.map((d) => (d ? d.entity + this._subTreeKey(d) : '_')).join(','),
     ].join('|');
     if (key !== this._key) {
       this._key = key;
-      this._build(W, devs, slots);
+      this._build(W, devs, slots, availH);
     }
     this._apply(h, devs);
   }
@@ -1778,7 +1805,7 @@ class MultiEnergyCard extends HTMLElement {
     };
   }
 
-  _build(W, devs, slots) {
+  _build(W, devs, slots, availH = 0) {
     const c = this._c;
     const hasBat = this._hasBattery();
     const ring = slots || devs.filter((d) => !d.pin && !d.invPin);
@@ -1790,9 +1817,11 @@ class MultiEnergyCard extends HTMLElement {
     const hasSB = !!(sbl.length && hasBat);
     const hasInv = mecHasInverter(c);
     let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
-    // The layout scales with the card width so its proportions never change: smaller down to 0.45, larger up to `max_scale`
-    // (the height grows with it). `max_scale: 1` stops it growing beyond its natural size.
-    const u = Math.max(0.45, Math.min(Math.max(1, Number(c.max_scale) || 3), W / L.needW));
+    // Scale proportionally to fit BOTH width AND (when fit_screen / max_height is active) available screen height.
+    const uW = W / L.needW;
+    const uMax = Math.max(1, Number(c.max_scale) || 3);
+    const uH = availH > 0 ? availH / L.H : Infinity;
+    const u = Math.max(0.35, Math.min(uMax, uW, uH));
     this._k = Math.max(1, u); // sizes that are fixed in pixels (lines, borders, glows, pulses) grow with it
     if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
     const { D, r, hr, rg, pw, pTop, pBot, bw, bh, by0, by1, xc, nb, multi, Wb, busT, busB } = L;
@@ -3209,6 +3238,8 @@ const MEC_TAB_DISPLAY = [
   { name: 'hide_below', selector: MEC_NUM(0, 500, 'W') },
   { name: 'kw_decimals', selector: MEC_NUM(1, 2, '', 1) },
   { name: 'extra_size', selector: MEC_SEL([{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large (text 2 px bigger)' }]) },
+  { name: 'fit_screen', selector: { boolean: {} } },
+  { name: 'max_height', selector: MEC_NUM(0, 2400, 'px', 10) },
   { name: 'max_scale', selector: MEC_NUM(1, 5, '', 0.5) },
   { name: 'flow_min', selector: MEC_NUM(0, 500, 'W') },
   { name: 'device_glow_max', selector: MEC_NUM(100, 20000, 'W', 100) },
@@ -3217,12 +3248,12 @@ const MEC_TAB_DISPLAY = [
 const MEC_TAB_LABELS = MEC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const MEC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', fit_screen: true, max_height: 0, max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, subdevice_display: 'always', subdevice_other: true, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
 const MEC_EDITOR_LABELS = {
-  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', grid_extra: 'Extra reading (optional sensor)', battery_extra: 'Extra reading (optional sensor)', solar_extra: 'Extra reading (optional sensor)', house_extra: 'Extra reading on the house (optional sensor)', extra_size: 'Size of the extra readings', max_scale: 'Maximum enlargement on wide cards (1 = never enlarge)', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
+  title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', grid_extra: 'Extra reading (optional sensor)', battery_extra: 'Extra reading (optional sensor)', solar_extra: 'Extra reading (optional sensor)', house_extra: 'Extra reading on the house (optional sensor)', extra_size: 'Size of the extra readings', fit_screen: 'Auto-fit card to screen height (no scrolling on tablets/monitors)', max_height: 'Fixed max height (px; 0 = automatic screen fit)', max_scale: 'Maximum enlargement on wide cards (1 = never enlarge)', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_solar: 'Solar direct to this battery (W, optional)', b2_extra: 'Extra reading (optional sensor)', b2_limit: 'Max discharge (W; blank = inverter limit)',
