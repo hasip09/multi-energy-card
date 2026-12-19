@@ -204,9 +204,19 @@ const mecPylonSvg = () => {
     <g class="ins"><circle cx="24" cy="21" r="1.6"/><circle cx="56" cy="21" r="1.6"/><circle cx="4" cy="40" r="1.6"/><circle cx="76" cy="40" r="1.6"/></g></svg>`;
 };
 
+// sleek wall-mounted hybrid inverter icon header (DC/AC wave indicator)
+const mecInverterSvg = () =>
+  `<svg viewBox="0 0 64 26" xmlns="${SVGNS}" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+  `<circle class="led" cx="10" cy="13" r="3" stroke="none"/>` +
+  `<path d="M22 10 H31 M22 15 H25 M28 15 H31" stroke-width="1.8"/>` +
+  `<path d="M36 18 L41 8" stroke-width="1.5" opacity=".55"/>` +
+  `<path d="M44 13 Q47.5 7 51 13 T58 13" stroke-width="2"/>` +
+  `</svg>`;
+
 // direct solar -> battery sensors: battery 1's `solar_battery` plus one optional `solar_battery` on each of `batteries:` 2 and 3
 const mecSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
-const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
+const mecHasInverter = (c) => !!(c && (c.inverter || c.inverter_power));
+const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, mecHasInverter(c), String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
 // Left column order, top to bottom. `column_order` takes a list or a comma-separated string of solar, battery, grid;
 // parts that are not configured are skipped and missing ones are appended in the default order.
 const mecColumnOrder = (c, hasSolar, hasBat, hasSB) => {
@@ -221,14 +231,14 @@ const mecColumnOrder = (c, hasSolar, hasBat, hasSB) => {
 };
 // Built-in label translations, picked from the Home Assistant language (machine-written: override any of them with `labels:`)
 const MEC_I18N = {
-  en: { hist_title: 'Grid import / export', imported: 'Imported', exported: 'Exported', hist_start: 'Start', hist_end: 'End', close: 'Close', hist_24h: 'Last 24 h', hist_7d: 'Last 7 days', hist_today: 'Today', sensor_details: 'Sensor details', loading: 'Loading…', no_data: 'No history was found for this range', bad_range: 'The end must be after the start', house: 'House', grid: 'Grid', battery: 'Battery', solar: 'Solar', to_house: 'to house', to_battery: 'to battery', other: 'Other', unknown: 'Unknown', low_demand: 'Low demand' },
-  fr: { house: 'Maison', grid: 'Réseau', battery: 'Batterie', solar: 'Solaire', to_house: 'vers maison', to_battery: 'vers batterie', other: 'Autres', unknown: 'Inconnu', low_demand: 'Faible conso' },
-  de: { house: 'Haus', grid: 'Netz', battery: 'Batterie', solar: 'Solar', to_house: 'zum Haus', to_battery: 'zur Batterie', other: 'Sonstige', unknown: 'Unbekannt', low_demand: 'Geringer Bedarf' },
-  es: { house: 'Casa', grid: 'Red', battery: 'Batería', solar: 'Solar', to_house: 'a la casa', to_battery: 'a la batería', other: 'Otros', unknown: 'Desconocido', low_demand: 'Baja demanda' },
-  nl: { house: 'Huis', grid: 'Net', battery: 'Batterij', solar: 'Zon', to_house: 'naar huis', to_battery: 'naar batterij', other: 'Overig', unknown: 'Onbekend', low_demand: 'Laag verbruik' },
-  it: { house: 'Casa', grid: 'Rete', battery: 'Batteria', solar: 'Solare', to_house: 'alla casa', to_battery: 'alla batteria', other: 'Altro', unknown: 'Sconosciuto', low_demand: 'Bassa richiesta' },
-  pt: { house: 'Casa', grid: 'Rede', battery: 'Bateria', solar: 'Solar', to_house: 'para a casa', to_battery: 'para a bateria', other: 'Outros', unknown: 'Desconhecido', low_demand: 'Baixa procura' },
-  tr: { hist_title: 'Şebeke alış / veriş', imported: 'Alınan', exported: 'Verilen', hist_start: 'Başlangıç', hist_end: 'Bitiş', close: 'Kapat', hist_24h: 'Son 24 sa', hist_7d: 'Son 7 gün', hist_today: 'Bugün', sensor_details: 'Sensör detayları', loading: 'Yükleniyor…', no_data: 'Bu aralıkta kayıt bulunamadı', bad_range: 'Bitiş, başlangıçtan sonra olmalıdır', house: 'Ev', grid: 'Şebeke', battery: 'Batarya', solar: 'Güneş', to_house: 'eve', to_battery: 'bataryaya', other: 'Diğer', unknown: 'Bilinmeyen', low_demand: 'Düşük tüketim' },
+  en: { hist_title: 'Grid import / export', imported: 'Imported', exported: 'Exported', hist_start: 'Start', hist_end: 'End', close: 'Close', hist_24h: 'Last 24 h', hist_7d: 'Last 7 days', hist_today: 'Today', sensor_details: 'Sensor details', loading: 'Loading…', no_data: 'No history was found for this range', bad_range: 'The end must be after the start', house: 'House', grid: 'Grid', battery: 'Battery', solar: 'Solar', inverter: 'Inverter', to_house: 'to house', to_battery: 'to battery', other: 'Other', unknown: 'Unknown', low_demand: 'Low demand' },
+  fr: { house: 'Maison', grid: 'Réseau', battery: 'Batterie', solar: 'Solaire', inverter: 'Onduleur', to_house: 'vers maison', to_battery: 'vers batterie', other: 'Autres', unknown: 'Inconnu', low_demand: 'Faible conso' },
+  de: { house: 'Haus', grid: 'Netz', battery: 'Batterie', solar: 'Solar', inverter: 'Wechselrichter', to_house: 'zum Haus', to_battery: 'zur Batterie', other: 'Sonstige', unknown: 'Unbekannt', low_demand: 'Geringer Bedarf' },
+  es: { house: 'Casa', grid: 'Red', battery: 'Batería', solar: 'Solar', inverter: 'Inversor', to_house: 'a la casa', to_battery: 'a la batería', other: 'Otros', unknown: 'Desconocido', low_demand: 'Baja demanda' },
+  nl: { house: 'Huis', grid: 'Net', battery: 'Batterij', solar: 'Zon', inverter: 'Omvormer', to_house: 'naar huis', to_battery: 'naar batterij', other: 'Overig', unknown: 'Onbekend', low_demand: 'Laag verbruik' },
+  it: { house: 'Casa', grid: 'Rete', battery: 'Batteria', solar: 'Solare', inverter: 'Inverter', to_house: 'alla casa', to_battery: 'alla batteria', other: 'Altro', unknown: 'Sconosciuto', low_demand: 'Bassa richiesta' },
+  pt: { house: 'Casa', grid: 'Rede', battery: 'Bateria', solar: 'Solar', inverter: 'Inversor', to_house: 'para a casa', to_battery: 'para a bateria', other: 'Outros', unknown: 'Desconhecido', low_demand: 'Baixa procura' },
+  tr: { hist_title: 'Şebeke alış / veriş', imported: 'Alınan', exported: 'Verilen', hist_start: 'Başlangıç', hist_end: 'Bitiş', close: 'Kapat', hist_24h: 'Son 24 sa', hist_7d: 'Son 7 gün', hist_today: 'Bugün', sensor_details: 'Sensör detayları', loading: 'Yükleniyor…', no_data: 'Bu aralıkta kayıt bulunamadı', bad_range: 'Bitiş, başlangıçtan sonra olmalıdır', house: 'Ev', grid: 'Şebeke', battery: 'Batarya', solar: 'Güneş', inverter: 'İnverter', to_house: 'eve', to_battery: 'bataryaya', other: 'Diğer', unknown: 'Bilinmeyen', low_demand: 'Düşük tüketim' },
 };
 const MEC_RING_MAX = 19; // 7 inner + 12 outer positions
 const MEC_BATTERY_SIZES = { tiny: [40, 64], small: [76, 125], medium: [94, 154], large: [112, 184] }; // px at full scale
@@ -607,6 +617,10 @@ class MultiEnergyCard extends HTMLElement {
       pulse_spacing: 26, // px between pulses (at the card's natural size)
       extra_size: 'small', // size of the second-reading circles: small | large (text 2px bigger)
       max_scale: 3, // the card may grow up to this many times its natural size on a wide screen (1 = never)
+      inverter: false, // optional hybrid inverter node between grid/solar/battery and house
+      inverter_power: '', // optional sensor for inverter power (W); if blank, computed from power passing through
+      inverter_name: '', // optional custom inverter label
+      inverter_extra: '', // optional second sensor on inverter (e.g. temperature or efficiency)
       inverter_limit: 11000, // W: maximum inverter / battery output; the battery outline is fully red at this discharge
       phases: 1, // 1 or 3: without grid_current, amps = grid W / (grid_voltage x phases)
       battery_scale: 'large', // tiny | small | medium | large
@@ -769,7 +783,16 @@ class MultiEnergyCard extends HTMLElement {
           .batt.cap .pct{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:400;color:var(--secondary-text-color)}
           .node.grp{border-style:double;border-width:calc(4px * var(--k,1))}
           .node.sub{border-width:calc(2.5px * var(--k,1))}
+          .node.sub ha-icon{--mdc-icon-size:calc(var(--isz,22px) * 0.72);margin-bottom:1px}
+          .node.ev.on ha-icon{color:var(--c)}
           .node.subother{border-style:dashed;cursor:default}
+          .node.inv{border-radius:calc(12px * var(--k,1));border-width:calc(3px * var(--k,1));padding:calc(4px * var(--k,1)) calc(5px * var(--k,1));justify-content:space-between}
+          .node.inv .inv-hd{width:100%;height:calc(22px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.28));padding-bottom:2px;margin-bottom:2px}
+          .node.inv .inv-hd svg{width:92%;height:100%;display:block}
+          .node.inv .inv-hd .led{fill:#666;transition:fill .4s}
+          .node.inv.on .inv-hd .led{fill:var(--c)}
+          .node.inv .val{font-size:calc(var(--fsz,12.5px) * 1.05)}
+          .node.inv .nm{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:500}
           .x2{position:absolute;border-radius:50%;box-sizing:border-box;border:calc(2px * var(--k,1)) solid var(--c,var(--bc,#888));background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color);
                     display:flex;align-items:center;justify-content:center;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;z-index:2}
           .node .bdg{position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
@@ -804,6 +827,8 @@ class MultiEnergyCard extends HTMLElement {
           .pn.idle{opacity:.5}
           .pn.on{box-shadow:0 0 var(--ng,14px) var(--ngs,-2px) var(--c)}
           .pn .val{font-size:12.5px;font-weight:600;color:var(--primary-text-color);white-space:nowrap}
+          .pn ha-icon{--mdc-icon-size:16px;display:flex;color:var(--primary-text-color);margin-bottom:1px}
+          .pn.ev.on ha-icon{color:var(--c)}
           .pn .nm{font-size:9.5px;color:var(--secondary-text-color);max-width:62px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
           @keyframes mec-fade{from{opacity:0}to{opacity:1}}
           @keyframes mec-bar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
@@ -865,7 +890,7 @@ class MultiEnergyCard extends HTMLElement {
   _collectDevices(h) {
     const c = this._c;
     const thr = c.hide_below;
-    const known = new Set([c.grid, c.solar, c.house_extra, c.grid_extra, c.solar_extra, c.battery_extra, ...(Array.isArray(c.batteries) ? c.batteries.map((b) => b && b.extra) : []), ...mecSbList(c), c.battery, c.battery_charge, c.battery_discharge, c.battery_soc].filter(Boolean));
+    const known = new Set([c.grid, c.solar, c.inverter_power, c.inverter_extra, c.house_extra, c.grid_extra, c.solar_extra, c.battery_extra, ...(Array.isArray(c.batteries) ? c.batteries.map((b) => b && b.extra) : []), ...mecSbList(c), c.battery, c.battery_charge, c.battery_discharge, c.battery_soc].filter(Boolean));
     this._batts().forEach((b) => [b.charge, b.discharge, b.soc].forEach((x) => x && known.add(x)));
     const now = Date.now();
     // a ring device stays visible while it is drawing power, and for `auto_hold` seconds afterwards
@@ -995,10 +1020,14 @@ class MultiEnergyCard extends HTMLElement {
         const color = cd.color || MEC_PALETTE[this._colIdx.get(cd.entity) % MEC_PALETTE.length];
         const subKids = buildSubTree(cd.entity);
         const realCount = subKids.filter((k) => !k.isSubOther).length;
+        const ev = !!cd.ev_charger;
+        const showIcon = !!(cd.icon || ev);
         const obj = {
           entity: cd.entity,
           name: cd.name || mecCleanName(st?.attributes.friendly_name) || cd.entity,
-          icon: cd.icon || st?.attributes.icon || 'mdi:flash',
+          icon: cd.icon || (ev ? 'mdi:ev-station' : st?.attributes.icon || 'mdi:flash'),
+          showIcon,
+          ev,
           color,
           extra: cd.extra || undefined,
           always_show: !!cd.always_show,
@@ -1043,10 +1072,13 @@ class MultiEnergyCard extends HTMLElement {
           members: d.members.map((m) => {
             const subKids = buildSubTree(m.entity);
             const realCount = subKids.filter((k) => !k.isSubOther).length;
+            const ev = !!m.ev_charger;
             const mObj = {
               entity: m.entity,
               name: m.name || mecCleanName(h.states[m.entity]?.attributes.friendly_name) || m.entity,
-              icon: m.icon || h.states[m.entity]?.attributes.icon || 'mdi:flash',
+              icon: m.icon || (ev ? 'mdi:ev-station' : h.states[m.entity]?.attributes.icon || 'mdi:flash'),
+              showIcon: !!(m.icon || ev),
+              ev,
               color: m.color || MEC_PALETTE[(this._colIdx.get(m.entity) || 0) % MEC_PALETTE.length],
               children: subKids,
               hasChildren: realCount > 0,
@@ -1060,10 +1092,13 @@ class MultiEnergyCard extends HTMLElement {
       }
       const subKids = d.isUnknown ? [] : buildSubTree(d.entity);
       const realCount = subKids.filter((k) => !k.isSubOther).length;
+      const ev = !!d.ev_charger;
       const obj = {
         entity: d.entity,
         name: d.name || mecCleanName(st?.attributes.friendly_name) || d.entity,
-        icon: d.icon || st?.attributes.icon || 'mdi:flash',
+        icon: d.icon || (ev ? 'mdi:ev-station' : st?.attributes.icon || 'mdi:flash'),
+        showIcon: !!(d.icon || ev),
+        ev,
         color,
         pin: d.source === 'grid',
         extra: d.extra || undefined, // optional second reading shown in a small circle on the node
@@ -1265,7 +1300,7 @@ class MultiEnergyCard extends HTMLElement {
 
   // ------------------------------------------------------------- layout
   // Pure geometry, hub at (0,0). Everything scales linearly with `u`.
-  _layout(u, ring, pinned, hasBat, hasSolar, hasSB) {
+  _layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv) {
     const D = 76 * u; // ring device diameter
     const r = D / 2;
     const hr = 46 * u; // house hub radius
@@ -1389,18 +1424,35 @@ class MultiEnergyCard extends HTMLElement {
     const tanW = Math.tan((32 * Math.PI) / 180);
     const minLeft = items.length ? Math.min(...items.map((it) => it.x - r)) : -(hr + 10 * u);
     const colHalfR = Math.max(pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0);
-    const xc = Math.min(
-      minLeft - 34 * u - colHalfR,
-      -(hr + pw / 2 + 40 * u),
-      -(Math.abs(gy) / tanW + pw / 2 + hr * 0.5),
-      hasBat ? -(Math.abs(batAy) / tanW + (multi ? Wb / 2 + 10 * u : bw / 2) + hr * 0.5) : 0,
-      // the "to house" reading right of the panel must clear ring loads at the panel's height
-      ...(hasSolar && hasSB
-        ? items
-            .filter((it) => it.y + r > solT - 10 * u && it.y - r < solT + sh)
-            .map((it) => it.x - r - 8 * u - sw / 2 - 84 * u)
-        : [])
-    ); // left column centre x
+    let inv = null;
+    let xc;
+    if (hasInv) {
+      const iw = 76 * u;
+      const ih = 82 * u;
+      const iy = 0;
+      const ix = Math.min(minLeft - 26 * u - iw / 2, -(hr + iw / 2 + 44 * u));
+      inv = { x: ix, y: iy, w: iw, h: ih };
+      const invL = ix - iw / 2;
+      xc = Math.min(
+        invL - 48 * u - colHalfR,
+        invL - Math.abs(gy - iy) / tanW - pw / 2,
+        hasBat ? invL - Math.abs(batAy - iy) / tanW - (multi ? Wb / 2 + 10 * u : bw / 2) : invL - 48 * u - colHalfR,
+        ...(hasSolar && hasSB ? [invL - 12 * u - sw / 2 - 84 * u] : [])
+      );
+    } else {
+      xc = Math.min(
+        minLeft - 34 * u - colHalfR,
+        -(hr + pw / 2 + 40 * u),
+        -(Math.abs(gy) / tanW + pw / 2 + hr * 0.5),
+        hasBat ? -(Math.abs(batAy) / tanW + (multi ? Wb / 2 + 10 * u : bw / 2) + hr * 0.5) : 0,
+        // the "to house" reading right of the panel must clear ring loads at the panel's height
+        ...(hasSolar && hasSB
+          ? items
+              .filter((it) => it.y + r > solT - 10 * u && it.y - r < solT + sh)
+              .map((it) => it.x - r - 8 * u - sw / 2 - 84 * u)
+          : [])
+      ); // left column centre x
+    }
     const pins = pinned.map((dev, k) => ({
       dev, k, x: xc, y: pinsBelow ? pBotH + gapV + rg + k * (2 * rg + gapV) : pTopH - gapV - rg - k * (2 * rg + gapV),
     }));
@@ -1409,7 +1461,7 @@ class MultiEnergyCard extends HTMLElement {
     // left lane for cables between column blocks that are not neighbours
     const colHalfL = Math.max(pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0, hasSolar ? sw / 2 : 0, pins.length ? rg : 0);
     const laneX = xc - colHalfL - 14 * u;
-    const lane = (hasBat && !gbAdj) || sbLane;
+    const lane = (!hasInv && hasBat && !gbAdj) || sbLane;
 
     // Always-visible nested sub-devices: fan outward from their parent node, with obstacle avoidance
     const subItems = [];
@@ -1458,6 +1510,7 @@ class MultiEnergyCard extends HTMLElement {
         ];
         if (hasBat) obs.push({ x: xc, y: (by0 + by1) / 2, r: Math.max((multi ? Wb : bw) / 2, (by1 - by0) / 2) });
         if (sol) obs.push({ x: xc, y: sol.t + sol.h / 2, r: Math.max(sol.w / 2, sol.h / 2) });
+        if (inv) obs.push({ x: inv.x, y: inv.y, r: Math.max(inv.w, inv.h) / 2 });
         for (let iter = 0; iter < 45; iter++) {
           let moved = false;
           for (let i = 0; i < subItems.length; i++) {
@@ -1510,6 +1563,7 @@ class MultiEnergyCard extends HTMLElement {
     }
     pins.forEach((p) => add(p.x, p.y, rg));
     if (sol) addR(xc - sw / 2 - 8 * u, sol.t - 10 * u, xc + sw / 2 + 84 * u, sol.t + height.solar);
+    if (inv) addR(inv.x - inv.w / 2, inv.y - inv.h / 2, inv.x + inv.w / 2, inv.y + inv.h / 2);
     if (lane) addR(laneX - 4 * u, colTop0 + gy, xc, colBot0 + gy);
     items.forEach((it) => add(it.x, it.y, r));
     subItems.forEach((s) => add(s.x, s.y, s.r));
@@ -1518,7 +1572,7 @@ class MultiEnergyCard extends HTMLElement {
     const minY = Math.min(...boxes.map((b) => b[1]));
     const maxY = Math.max(...boxes.map((b) => b[3]));
     return {
-      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, items, pins, trunks, subItems, R1, R2,
+      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, inv, items, pins, trunks, subItems, R1, R2,
       nb, multi, bgap, busH, Wb, busT, busB,
       order, sbAdj, sbLane, gbAdj, pinsBelow, readUnder, laneX,
       dropped: ring.length - nIn - nOut,
@@ -1536,12 +1590,13 @@ class MultiEnergyCard extends HTMLElement {
     const sbl = mecSbList(c);
     const hasSolar = !!(c.solar || sbl.length);
     const hasSB = !!(sbl.length && hasBat);
-    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB);
+    const hasInv = mecHasInverter(c);
+    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv);
     // The layout scales with the card width so its proportions never change: smaller down to 0.45, larger up to `max_scale`
     // (the height grows with it). `max_scale: 1` stops it growing beyond its natural size.
     const u = Math.max(0.45, Math.min(Math.max(1, Number(c.max_scale) || 3), W / L.needW));
     this._k = Math.max(1, u); // sizes that are fixed in pixels (lines, borders, glows, pulses) grow with it
-    if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB);
+    if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv);
     const { D, r, hr, rg, pw, pTop, pBot, bw, bh, by0, by1, xc, nb, multi, Wb, busT, busB } = L;
     const sx = L.ox + Math.max(0, (W - L.needW) / 2); // hub x
     const sy = L.oy; // hub y
@@ -1593,8 +1648,17 @@ class MultiEnergyCard extends HTMLElement {
       return d + ` L${pts[pts.length - 1][0]} ${pts[pts.length - 1][1]}`;
     };
     const gyA = sy + L.gy; // the pylon's wire row
-    const gH = toHub(gx + pw / 2, gyA);
-    this._addWire('grid', `M${gx + pw / 2} ${gyA} L${gH[0]} ${gH[1]}`);
+    const ivx = L.inv ? sx + L.inv.x : 0;
+    const ivy = L.inv ? sy + L.inv.y : 0;
+    const ivL = L.inv ? ivx - L.inv.w / 2 : 0;
+    const ivR = L.inv ? ivx + L.inv.w / 2 : 0;
+    if (L.inv) {
+      this._addWire('grid', `M${gx + pw / 2} ${gyA} L${ivL} ${ivy}`);
+      this._addWire('inv', `M${ivR} ${ivy} L${sx - hr} ${sy}`);
+    } else {
+      const gH = toHub(gx + pw / 2, gyA);
+      this._addWire('grid', `M${gx + pw / 2} ${gyA} L${gH[0]} ${gH[1]}`);
+    }
     const angOf = (x, y) => (Math.atan2(sy - y, sx - x) * 180) / Math.PI; // > 0 when the wire comes down into the hub
     const wireAngles = [angOf(gx + pw / 2, gyA)];
     const lx = sx + L.laneX; // left lane x, for cables between blocks that are not neighbours
@@ -1617,26 +1681,28 @@ class MultiEnergyCard extends HTMLElement {
       return rounded([A, [lx, A[1]], [lx, y], [x1, y]], 14 * u) + ` M${x1} ${y} L${xn} ${y} ` + stubs(y, up ? sy + by0 : sy + by1);
     };
     if (hasBat) {
-      // battery -> house: from the right of the battery, or (several batteries) from the right end of the bus nearer the hub
+      // battery -> house (or -> inverter in hybrid inverter mode)
       const bx = multi ? gx + Wb / 2 + 10 * u : gx + bw / 2;
       const by = sy + L.batAy;
-      const bH = toHub(bx, by);
+      const bTarget = L.inv ? [ivL, ivy + L.inv.h * 0.28] : toHub(bx, by);
       wireAngles.push(angOf(bx, by));
       if (multi) {
         const edge = L.batAy === L.busT ? sy + by0 : sy + by1;
-        this._addWire('bat', cxs.map((x) => `M${x} ${edge} L${x} ${by}`).join(' ') + ` M${x1} ${by} L${bx} ${by} M${bx} ${by} L${bH[0]} ${bH[1]}`);
+        this._addWire('bat', cxs.map((x) => `M${x} ${edge} L${x} ${by}`).join(' ') + ` M${x1} ${by} L${bx} ${by} M${bx} ${by} L${bTarget[0]} ${bTarget[1]}`);
       } else {
-        this._addWire('bat', `M${bx} ${by} L${bH[0]} ${bH[1]}`);
+        this._addWire('bat', `M${bx} ${by} L${bTarget[0]} ${bTarget[1]}`);
       }
-      if (L.gbAdj) {
-        // grid -> battery, straight between the two (past any grid-fed loads hanging on that side)
-        if (multi) {
-          this._addWire('gb', L.pinsBelow ? `M${gx} ${sy + pTop} L${gx} ${yB} ` + fan(yB, sy + by1) : `M${gx} ${sy + pBot} L${gx} ${yT} ` + fan(yT, sy + by0));
+      if (!L.inv) {
+        if (L.gbAdj) {
+          // grid -> battery, straight between the two (past any grid-fed loads hanging on that side)
+          if (multi) {
+            this._addWire('gb', L.pinsBelow ? `M${gx} ${sy + pTop} L${gx} ${yB} ` + fan(yB, sy + by1) : `M${gx} ${sy + pBot} L${gx} ${yT} ` + fan(yT, sy + by0));
+          } else {
+            this._addWire('gb', L.pinsBelow ? `M${gx} ${sy + pTop} L${gx} ${sy + by1 + L.batCap}` : `M${gx} ${sy + pBot} L${gx} ${sy + by0}`);
+          }
         } else {
-          this._addWire('gb', L.pinsBelow ? `M${gx} ${sy + pTop} L${gx} ${sy + by1 + L.batCap}` : `M${gx} ${sy + pBot} L${gx} ${sy + by0}`);
+          this._addWire('gb', viaLane('grid', 'battery'));
         }
-      } else {
-        this._addWire('gb', viaLane('grid', 'battery'));
       }
       if (hasSB) {
         const sTop = sy + L.sol.t + 62 * u;
@@ -1657,47 +1723,52 @@ class MultiEnergyCard extends HTMLElement {
       }
     });
     if (L.sol && c.solar) {
-      // solar -> house. Straight when that clears the ring and the column; otherwise out to the right of the column,
-      // down, and in through the empty wedge on the left of the ring.
+      // solar -> inverter (when hybrid inverter enabled) or solar -> house
       const px = gx + L.sol.w / 2;
       const py = sy + L.sol.t + 40 * u;
-      const [qx, qy] = toHub(px, py);
-      const segClear = (ax, ay, bx2, by2) => {
-        const seg2 = (bx2 - ax) ** 2 + (by2 - ay) ** 2;
-        const near = (cx, cy) => {
-          const t = Math.max(0, Math.min(1, ((cx - ax) * (bx2 - ax) + (cy - ay) * (by2 - ay)) / seg2));
-          return Math.hypot(ax + (bx2 - ax) * t - cx, ay + (by2 - ay) * t - cy);
-        };
-        const ringOk = L.items.every((it) => near(sx + it.x, sy + it.y) > r + 12 * u);
-        // the column's own blocks below the panel (battery, pylon) must not be cut either
-        const rects = [[gx - pw / 2, sy + pTop, gx + pw / 2, sy + pBot]];
-        if (hasBat) rects.push([gx - (multi ? Wb : bw) / 2, sy + (multi ? busT : by0), gx + (multi ? Wb : bw) / 2 + (multi ? 10 * u : 0), sy + (multi ? busB : by1)]);
-        const rectOk = rects.every(([x1, y1, x2, y2]) => {
-          for (let i = 0; i <= 40; i++) {
-            const t = i / 40, x = ax + (bx2 - ax) * t, y = ay + (by2 - ay) * t;
-            if (x > x1 - 6 * u && x < x2 + 6 * u && y > y1 - 6 * u && y < y2 + 6 * u) return false;
-          }
-          return true;
-        });
-        return ringOk && rectOk;
-      };
-      if (segClear(px, py, qx, qy)) {
+      if (L.inv) {
+        const qx = ivL;
+        const qy = ivy - L.inv.h * 0.28;
         this._addWire('sol', `M${px} ${py} L${qx} ${qy}`);
       } else {
-        // out to the right of the column (clear of the car charger and its trunk), down, then a shallow run into the house
-        const xb = gx + Math.max(rg, pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0) + (!L.pinsBelow && L.pins.length > 1 ? 34 : 18) * u;
-        const run = (deg) => {
-          const yt = sy - Math.abs(sx - xb) * Math.tan((deg * Math.PI) / 180); // where the shallow run starts
-          return { yt, H: toHub(xb, yt) };
+        const [qx, qy] = toHub(px, py);
+        const segClear = (ax, ay, bx2, by2) => {
+          const seg2 = (bx2 - ax) ** 2 + (by2 - ay) ** 2;
+          const near = (cx, cy) => {
+            const t = Math.max(0, Math.min(1, ((cx - ax) * (bx2 - ax) + (cy - ay) * (by2 - ay)) / seg2));
+            return Math.hypot(ax + (bx2 - ax) * t - cx, ay + (by2 - ay) * t - cy);
+          };
+          const ringOk = L.items.every((it) => near(sx + it.x, sy + it.y) > r + 12 * u);
+          // the column's own blocks below the panel (battery, pylon) must not be cut either
+          const rects = [[gx - pw / 2, sy + pTop, gx + pw / 2, sy + pBot]];
+          if (hasBat) rects.push([gx - (multi ? Wb : bw) / 2, sy + (multi ? busT : by0), gx + (multi ? Wb : bw) / 2 + (multi ? 10 * u : 0), sy + (multi ? busB : by1)]);
+          const rectOk = rects.every(([x1, y1, x2, y2]) => {
+            for (let i = 0; i <= 40; i++) {
+              const t = i / 40, x = ax + (bx2 - ax) * t, y = ay + (by2 - ay) * t;
+              if (x > x1 - 6 * u && x < x2 + 6 * u && y > y1 - 6 * u && y < y2 + 6 * u) return false;
+            }
+            return true;
+          });
+          return ringOk && rectOk;
         };
-        // the run into the house must stay steeper than any column wire coming down into the hub, so they never cross
-        const minDeg = Math.max(14, ...wireAngles.filter((a) => a > 0).map((a) => a + 8));
-        let pick = run(Math.max(minDeg, 40));
-        for (let deg = Math.max(42, minDeg); deg >= minDeg; deg -= 2) {
-          pick = run(deg);
-          if (segClear(xb, pick.yt, pick.H[0], pick.H[1])) break;
+        if (segClear(px, py, qx, qy)) {
+          this._addWire('sol', `M${px} ${py} L${qx} ${qy}`);
+        } else {
+          // out to the right of the column (clear of the car charger and its trunk), down, then a shallow run into the house
+          const xb = gx + Math.max(rg, pw / 2, hasBat ? (multi ? Wb : bw) / 2 : 0) + (!L.pinsBelow && L.pins.length > 1 ? 34 : 18) * u;
+          const run = (deg) => {
+            const yt = sy - Math.abs(sx - xb) * Math.tan((deg * Math.PI) / 180); // where the shallow run starts
+            return { yt, H: toHub(xb, yt) };
+          };
+          // the run into the house must stay steeper than any column wire coming down into the hub, so they never cross
+          const minDeg = Math.max(14, ...wireAngles.filter((a) => a > 0).map((a) => a + 8));
+          let pick = run(Math.max(minDeg, 40));
+          for (let deg = Math.max(42, minDeg); deg >= minDeg; deg -= 2) {
+            pick = run(deg);
+            if (segClear(xb, pick.yt, pick.H[0], pick.H[1])) break;
+          }
+          this._addWire('sol', rounded([[px, py], [xb, py], [xb, pick.yt], pick.H], 18 * u));
         }
-        this._addWire('sol', rounded([[px, py], [xb, py], [xb, pick.yt], pick.H], 18 * u));
       }
     }
     L.trunks.forEach((t) => {
@@ -1725,6 +1796,17 @@ class MultiEnergyCard extends HTMLElement {
 
     // ---- nodes
     this._addNode('home', sx, sy, hr * 2, { icon: 'mdi:home', color: col.grid, home: true, colors: col, extra: c.house_extra, xa: (3 * Math.PI) / 4 });
+    if (L.inv) {
+      this._addNode('inv', ivx, ivy, L.inv.w, {
+        inv: true,
+        box: { l: ivL, t: ivy - L.inv.h / 2, w: L.inv.w, h: L.inv.h },
+        color: col.grid,
+        entity: c.inverter_power || undefined,
+        label: c.inverter_name || this._t('inverter'),
+        extra: c.inverter_extra || undefined,
+        xa: -Math.PI / 2,
+      });
+    }
     this._addNode('grid', gx, sy + L.gy, pw, {
       pylon: true, box: { l: gx - pw / 2, t: sy + pTop, w: pw, h: pBot - pTop }, color: col.grid, entity: c.grid, extra: c.grid_extra, xa: Math.PI,
       onClick: c.grid_history === false ? null : () => this._openHistory(),
@@ -1768,17 +1850,22 @@ class MultiEnergyCard extends HTMLElement {
     L.items.forEach((it) => {
       const g = it.dev.isGroup;
       const exp = !g && subMode !== 'always' && it.dev.hasChildren;
+      const hasIco = !!it.dev.showIcon;
       this._addNode('d:' + it.dev.entity, sx + it.x, sy + it.y, D, g
         ? { icon: it.dev.icon, dropIconWhenSmall: true, grp: true, badge: it.dev.members.length, color: it.dev.color, label: it.dev.name, onClick: () => this._toggle(it.dev.entity) }
         : exp
-          ? { noIcon: true, grp: true, badge: it.dev.realChildCount, color: it.dev.color, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x), onClick: () => this._toggle(it.dev.entity) }
-          : { noIcon: true, color: it.dev.color, entity: it.dev.isUnknown ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
+          ? { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, grp: true, badge: it.dev.realChildCount, color: it.dev.color, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x), onClick: () => this._toggle(it.dev.entity) }
+          : { icon: hasIco ? it.dev.icon : undefined, noIcon: !hasIco, dropIconWhenSmall: true, ev: !!it.dev.ev, color: it.dev.color, entity: it.dev.isUnknown ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
     });
     (L.subItems || []).forEach((s) => {
       const cx = sx + s.x, cy = sy + s.y;
       const px = sx + s.par.x, py = sy + s.par.y;
+      const hasIco = !!s.dev.showIcon;
       this._addNode('sub:' + s.dev.entity, cx, cy, s.D, {
-        noIcon: true,
+        icon: hasIco ? s.dev.icon : undefined,
+        noIcon: !hasIco,
+        dropIconWhenSmall: true,
+        ev: !!s.dev.ev,
         sub: true,
         subother: !!s.dev.isSubOther,
         color: s.dev.color,
@@ -1852,7 +1939,7 @@ class MultiEnergyCard extends HTMLElement {
   _addNode(key, x, y, size, o) {
     const box = o.box || { l: x - size / 2, t: y - size / 2, w: size, h: size };
     const el = document.createElement('div');
-    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '');
+    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.inv ? ' inv' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '') + (o.ev ? ' ev' : '');
     el.style.cssText = `left:${box.l}px;top:${box.t}px;width:${box.w}px;height:${box.h}px;--c:${o.color}`;
     el.innerHTML =
       '<div class="top"></div><ha-icon></ha-icon><div class="val"></div><div class="val2"></div><div class="sub"></div><div class="nm"></div>';
@@ -1870,10 +1957,17 @@ class MultiEnergyCard extends HTMLElement {
       svg.style.height = 64 * this._layoutInfo.u + 'px';
       icon.replaceWith(svg);
       icon = svg;
+    } else if (o.inv) {
+      const hd = document.createElement('div');
+      hd.className = 'inv-hd';
+      hd.innerHTML = mecInverterSvg();
+      icon.replaceWith(hd);
+      icon = hd;
     } else {
-      // on very narrow screens the car charger drops its icon so the text still fits the circle
+      // on very narrow screens drop the icon so the text still fits the circle
       if (o.icon) icon.setAttribute('icon', o.icon);
-      if (!o.icon || o.noIcon || (o.dropIconWhenSmall && this._layoutInfo.u < 0.75)) icon.style.display = 'none';
+      const minU = o.ev ? 0.5 : 0.65;
+      if (!o.icon || o.noIcon || (o.dropIconWhenSmall && this._layoutInfo.u < minU)) icon.style.display = 'none';
     }
     let segs = null;
     if (o.home) {
@@ -2037,12 +2131,26 @@ class MultiEnergyCard extends HTMLElement {
     const mix = supTot > 0 ? sup.map((s) => [s[0] / supTot, s[1]]) : [[1, col.grid]];
     const hubColor = [[Math.max(0, toHub), col.grid], [dis, col.battery], [S, col.solar]].reduce((a, b) => (b[0] > a[0] ? b : a))[1];
 
+    const hasInv = mecHasInverter(c);
     // ---- wires
-    this._flow('grid', toHub, toHub >= 0 ? [[1, col.grid]] : [[1, col.battery]]);
-    if (c.solar) this._flow('sol', S, [[1, col.solar]]);
-    this._flow('bat', dis, [[1, col.battery]]);
-    this._flow('gb', gridToBat, [[1, col.grid]]);
-    if (SB > 0 || sbl.length) this._flow('sb', SB, [[1, col.solar]]);
+    if (hasInv) {
+      const gridToInv = G - pinned; // total grid import/export through the hybrid inverter
+      this._flow('grid', gridToInv, gridToInv >= 0 ? [[1, col.grid]] : [[1, col.battery]]);
+      if (c.solar) this._flow('sol', S, [[1, col.solar]]);
+      const batToInv = dis - gridToBat; // + discharging to inverter, - charging from inverter
+      this._flow('bat', batToInv, batToInv >= 0 ? [[1, col.battery]] : [[1, col.charge_shimmer]]);
+      if (SB > 0 || sbl.length) this._flow('sb', SB, [[1, col.solar]]);
+      const invSup = [[Math.max(0, toHub), col.grid], [dis, col.battery], [S, col.solar]].filter((x) => x[0] > 0);
+      const invTot = invSup.reduce((a, x) => a + x[0], 0);
+      const invMix = invTot > 0 ? invSup.map((x) => [x[0] / invTot, x[1]]) : [[1, col.grid]];
+      this._flow('inv', hubLoad, invMix);
+    } else {
+      this._flow('grid', toHub, toHub >= 0 ? [[1, col.grid]] : [[1, col.battery]]);
+      if (c.solar) this._flow('sol', S, [[1, col.solar]]);
+      this._flow('bat', dis, [[1, col.battery]]);
+      this._flow('gb', gridToBat, [[1, col.grid]]);
+      if (SB > 0 || sbl.length) this._flow('sb', SB, [[1, col.solar]]);
+    }
     devs.forEach((d, i) => this._flow('d:' + d.entity, ws[i], d.pin ? [[1, col.grid]] : mix, dthr));
     ((this._layoutInfo && this._layoutInfo.trunks) || []).forEach((t) => {
       const tot = t.entities.reduce((a, e) => a + Math.max(0, ws[devs.findIndex((d) => d.entity === e)] || 0), 0);
@@ -2102,6 +2210,21 @@ class MultiEnergyCard extends HTMLElement {
       });
     }
     this._node('home', { val: this._fmt(hubLoad), sub: this._t('house'), active: true, color: hubColor, x2: c.house_extra ? this._extraText(h, c.house_extra) : undefined });
+    if (hasInv) {
+      const rawInv = c.inverter_power ? mecWatts(h, c.inverter_power) : null;
+      const invW = rawInv != null ? Math.abs(rawInv) : hubLoad;
+      const invLim = c.inverter_limit > 0 ? c.inverter_limit : 11000;
+      const invF = Math.min(1, invW / invLim);
+      const invActive = invW >= thr || gridToBat >= thr;
+      const invCol = invF > 0.75 ? `hsl(${Math.round(120 * (1 - invF))} 90% 50%)` : hubColor;
+      this._node('inv', {
+        val: this._fmt(invW),
+        active: invActive,
+        color: invCol,
+        glow: { blur: 4 + 22 * invF, spread: -2 + 4 * invF },
+        x2: c.inverter_extra ? this._extraText(h, c.inverter_extra) : undefined,
+      });
+    }
     this._node('grid', {
       val: (G >= thr ? '→ ' : G <= -thr ? '← ' : '') + this._fmt(G),
       sub: this._t('grid'),
@@ -2350,9 +2473,10 @@ class MultiEnergyCard extends HTMLElement {
     const grid = pop.querySelector('.pg');
     const tile = (m, lowTile) => {
       const el = document.createElement('div');
-      el.className = 'pn idle' + (lowTile ? ' lw' : '') + (m && m.isSubOther ? ' subother' : '') + (m && m.hasChildren ? ' hasch' : '');
+      el.className = 'pn idle' + (lowTile ? ' lw' : '') + (m && m.isSubOther ? ' subother' : '') + (m && m.hasChildren ? ' hasch' : '') + (m && m.ev ? ' ev' : '');
       el.style.setProperty('--c', (m && m.color) || dev.color);
-      el.innerHTML = '<div class="val"></div><div class="nm"></div>' + (m && m.hasChildren ? `<div class="pbdg">${m.realChildCount}</div>` : '');
+      el.innerHTML = (m && m.showIcon ? '<ha-icon></ha-icon>' : '') + '<div class="val"></div><div class="nm"></div>' + (m && m.hasChildren ? `<div class="pbdg">${m.realChildCount}</div>` : '');
+      if (m && m.showIcon && el.querySelector('ha-icon')) el.querySelector('ha-icon').setAttribute('icon', m.icon);
       el.querySelector('.nm').textContent = lowTile ? `${lowName} (${low.length})` : m.name;
       el.title = lowTile ? lowName : m.name;
       el.addEventListener('click', () => {
@@ -2453,6 +2577,7 @@ class MultiEnergyCard extends HTMLElement {
     const rm = Dm / 2;
     const items = shown.slice(0, low.length ? 11 : 12).map((m) => ({
       key: 'x:' + m.entity, entity: m.entity, name: m.name, color: m.color || dev.color,
+      icon: m.icon, showIcon: !!m.showIcon, ev: !!m.ev,
       isSubOther: !!m.isSubOther, hasChildren: !!m.hasChildren, realChildCount: m.realChildCount || 0,
     }));
     if (low.length) items.push({ key: 'x:__low', low: true, name: this._t('low_demand'), color: dev.color });
@@ -2475,8 +2600,8 @@ class MultiEnergyCard extends HTMLElement {
         m.low
           ? { noIcon: true, grp: true, badge: low.length, color: dev.color, label: m.name, xn: true, onClick: () => this._toggleLow() }
           : m.hasChildren
-            ? { noIcon: true, grp: true, badge: m.realChildCount, color: m.color, label: m.name, xn: true, onClick: () => this._drillInto(m.entity) }
-            : { noIcon: true, subother: !!m.isSubOther, color: m.color, entity: m.isSubOther ? undefined : m.entity, label: m.name, xn: true }
+            ? { icon: m.showIcon ? m.icon : undefined, noIcon: !m.showIcon, dropIconWhenSmall: true, ev: !!m.ev, grp: true, badge: m.realChildCount, color: m.color, label: m.name, xn: true, onClick: () => this._drillInto(m.entity) }
+            : { icon: m.showIcon ? m.icon : undefined, noIcon: !m.showIcon, dropIconWhenSmall: true, ev: !!m.ev, subother: !!m.isSubOther, color: m.color, entity: m.isSubOther ? undefined : m.entity, label: m.name, xn: true }
       );
       const el = this._nodes.get(m.key).el;
       if (!m.low && !m.hasChildren) el.addEventListener('click', () => this._arm());
@@ -2714,7 +2839,7 @@ function mecGroupOf(h, id, c) {
   return { key: 'g:area:' + aid, name: (a && a.name) || mecPretty(aid), icon: (a && a.icon) || 'mdi:floor-plan' };
 }
 
-const MEC_LABEL_KEYS = ['house', 'grid', 'battery', 'solar', 'to_house', 'to_battery', 'unknown', 'low_demand'];
+const MEC_LABEL_KEYS = ['house', 'grid', 'battery', 'solar', 'inverter', 'to_house', 'to_battery', 'unknown', 'low_demand'];
 const MEC_SEL = (opts) => ({ select: { mode: 'dropdown', options: opts } });
 const MEC_TAB_POWER = [
   {
@@ -2761,6 +2886,16 @@ const MEC_TAB_POWER = [
       { name: 'solar_battery', selector: MEC_ENT },
       { name: 'solar_max_power', selector: MEC_NUM(100, 100000, 'W', 100) },
       { name: 'solar_extra', selector: MEC_ENT },
+    ],
+  },
+  {
+    type: 'expandable', name: '', title: 'Inverter (optional)',
+    schema: [
+      { name: 'inverter', selector: { boolean: {} } },
+      { name: 'inverter_name', selector: { text: {} } },
+      { name: 'inverter_power', selector: MEC_ENT },
+      { name: 'inverter_extra', selector: MEC_ENT },
+      { name: 'inverter_limit', selector: MEC_NUM(500, 100000, 'W', 100) },
     ],
   },
   {
@@ -2816,7 +2951,7 @@ const MEC_TAB_DISPLAY = [
 const MEC_TAB_LABELS = MEC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const MEC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', max_scale: 3, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, subdevice_display: 'always', subdevice_other: true, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
@@ -2826,22 +2961,24 @@ const MEC_EDITOR_LABELS = {
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_solar: 'Solar direct to this battery (W, optional)', b2_extra: 'Extra reading (optional sensor)', b2_limit: 'Max discharge (W; blank = inverter limit)',
   b3_name: 'Name (optional)', b3_charge: 'Charge power (into battery, W)', b3_discharge: 'Discharge power (out to house, W)', b3_soc: 'State of charge (%)', b3_solar: 'Solar direct to this battery (W, optional)', b3_extra: 'Extra reading (optional sensor)', b3_limit: 'Max discharge (W; blank = inverter limit)', slot_hold_minutes: 'Keep an idle device\'s position for', column_order: 'Left column order, top to bottom', house_position: 'House position', slot_hold_minutes: 'Keep an idle device\'s position for',
-  label_house: 'House label', label_grid: 'Grid label', label_battery: 'Battery label', label_solar: 'Solar label', label_to_house: '"to house" label', label_to_battery: '"to battery" label', battery_charge: 'Battery charge power (into battery, W)',
+  label_house: 'House label', label_grid: 'Grid label', label_battery: 'Battery label', label_solar: 'Solar label', label_inverter: 'Inverter label', label_to_house: '"to house" label', label_to_battery: '"to battery" label', battery_charge: 'Battery charge power (into battery, W)',
   battery_discharge: 'Battery discharge power (out to house, W)', battery_soc: 'Battery state of charge (%)',
+  inverter: 'Show Hybrid Inverter (Grid + Solar + Battery → Inverter → House)', inverter_name: 'Inverter name (optional)', inverter_power: 'Inverter power sensor (W, optional; blank = auto)', inverter_extra: 'Extra reading (optional sensor, e.g. temperature)',
   inverter_limit: 'Inverter limit', solar: 'Solar to house (W)', solar_battery: 'Solar direct to battery 1 (W, optional)', solar_max_power: 'Total solar array capacity',
   auto_discover: 'Auto-discover other power sensors',
   auto_hold: 'Keep idle devices visible for', hide_below: 'Loads: treat power below this as idle', flow_min: 'Grid, battery and solar wires: idle below', device_glow_max: 'Device glow is strongest at',
-  speed: 'Pulse speed multiplier', entity: 'Device power sensor (W)', name: 'Name (optional)', icon: 'Icon (grid-fed only)',
+  speed: 'Pulse speed multiplier', entity: 'Device power sensor (W)', name: 'Name (optional)', icon: 'Icon (optional, e.g. mdi:ev-station)',
   grouping: 'Group loads (by area or label)', group_by: 'Group by', group_labels: 'Only use these labels (optional)', group_expand: 'Show a group\'s members as',
   group_timeout: 'Close an opened group after (0 = never)', group_ungrouped: 'Loads with no group', group_min: 'Smallest group',
   exclude_words: 'Leave out devices with these words in their name (separate with commas)',
-  source_grid: 'Fed from grid directly - e.g. EV charger', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)', parent: 'Parent device (nest under another meter)',
+  ev_charger: 'EV / Car Charger (icon & charging highlight)', source_grid: 'Fed from grid directly (above pylon, unnested)', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)', parent: 'Parent device (nest under another meter)',
   unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', subdevice_display: 'Sub-devices display', subdevice_other: 'Show unmeasured remainder as "Other" under parent devices', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
 };
 const mecDeviceSchema = (parentOpts) => [
   { name: 'parent', selector: MEC_SEL(parentOpts) },
   { type: 'grid', name: '', schema: [{ name: 'name', selector: { text: {} } }, { name: 'icon', selector: { icon: {} } }] },
-  { type: 'grid', name: '', schema: [{ name: 'source_grid', selector: { boolean: {} } }, { name: 'always_show', selector: { boolean: {} } }] },
+  { type: 'grid', name: '', schema: [{ name: 'ev_charger', selector: { boolean: {} } }, { name: 'always_show', selector: { boolean: {} } }] },
+  { name: 'source_grid', selector: { boolean: {} } },
   { name: 'extra', selector: MEC_ENT },
   { name: 'color', selector: { text: {} } },
 ];
@@ -3116,7 +3253,7 @@ class MultiEnergyCardEditor extends HTMLElement {
     const cfg = this._cfg;
     const st = (this._hass && this._hass.states) || {};
     const auto = !!cfg.auto_discover;
-    const main = new Set([cfg.grid, cfg.solar, cfg.house_extra, cfg.grid_extra, cfg.solar_extra, cfg.battery_extra, ...(Array.isArray(cfg.batteries) ? cfg.batteries.map((b) => b && b.extra) : []), ...mecSbList(cfg), cfg.battery, cfg.battery_charge, cfg.battery_discharge, cfg.battery_soc].filter(Boolean));
+    const main = new Set([cfg.grid, cfg.solar, cfg.inverter_power, cfg.inverter_extra, cfg.house_extra, cfg.grid_extra, cfg.solar_extra, cfg.battery_extra, ...(Array.isArray(cfg.batteries) ? cfg.batteries.map((b) => b && b.extra) : []), ...mecSbList(cfg), cfg.battery, cfg.battery_charge, cfg.battery_discharge, cfg.battery_soc].filter(Boolean));
     (Array.isArray(cfg.batteries) ? cfg.batteries : []).forEach((b) => b && [b.charge, b.discharge, b.soc].forEach((x) => x && main.add(x)));
     const ex = this._excl().map((x) => x.toLowerCase());
     const entries = new Map();
@@ -3423,7 +3560,12 @@ class MultiEnergyCardEditor extends HTMLElement {
     const auto = !!this._cfg.auto_discover;
     const devs = this._devices().slice();
     const i = devs.findIndex((d) => mecEntId(d) === id);
-    const o = mecFormToDev({ ...value, entity: id });
+    const prev = i >= 0 && typeof devs[i] === 'object' ? devs[i] : {};
+    const nextVal = { ...value, entity: id };
+    // Allow explicit switching between grid-fed (above pylon) and nested under a parent
+    if (nextVal.source_grid && prev.source !== 'grid' && nextVal.parent) delete nextVal.parent;
+    else if (nextVal.parent && nextVal.parent !== prev.parent && nextVal.source_grid) nextVal.source_grid = false;
+    const o = mecFormToDev(nextVal);
     const plain = Object.keys(o).length === 1;
     if (plain && auto) {
       if (i >= 0) devs.splice(i, 1);

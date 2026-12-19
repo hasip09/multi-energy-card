@@ -16,8 +16,9 @@ Without `solar_battery` the layout puts the car charger above the pylon and the 
   green to red as discharge approaches the inverter limit)
 - Optional solar panel icon: the sun, rays and panel cells light up in proportion to total output, with a cable to the house and (optionally) one straight to the battery, each with its own reading
 - Grid-fed loads such as an EV charger sit above the pylon, fed from the grid rather than the battery
+- Optional **Hybrid Inverter** node between Grid / Solar / Battery and the House hub (works with or without a dedicated inverter power sensor, plus optional extra reading like temperature)
 - Up to 19 top-level loads in two rings around the house; outer connectors fork into two curves as the count grows
-- Nested sub-devices (sub-meters): drag and drop any device underneath another meter in the visual editor (or set `parent:` in YAML), with automatic unmeasured remainder ("Other") calculation and zero double-counting
+- Nested sub-devices (sub-meters): drag and drop any device underneath another meter in the visual editor (or set `parent:` in YAML), with automatic unmeasured remainder ("Other") calculation, EV charger marking (`ev_charger: true`), custom icons on any ring or sub-device, and zero double-counting
 - Ring loads auto-hide when idle; each device keeps its colour; glow grows with power
 
 ## Install
@@ -150,11 +151,15 @@ devices:
 | `battery_scale` | `large` | `tiny` (about the size of the pylon; power and state of charge underneath, like the grid reading; with several batteries it becomes `small`), `small` (as wide as a load circle), `medium` or `large` |
 | `house_position` | `grid` | `grid`: the house sits level with the grid pylon. `auto`: the house moves up or down so the card is as short as possible (the grid wire may tilt) |
 | `column_order` | auto | Left column, top to bottom: any order of `solar`, `battery`, `grid` (list or comma-separated). Default `solar, battery, grid` with `solar_battery`, else `solar, grid, battery`. Cables between parts that are not neighbours run down the left of the column |
-| `inverter_limit` | `11000` | W at which the battery outline is fully red (`battery_max_power` still works) |
+| `inverter` | `false` | Optional: show a **Hybrid Inverter** node between Grid / Solar / Battery and the House (automatically enabled if `inverter_power` is set) |
+| `inverter_power` | | Optional inverter power sensor (W). If omitted while `inverter: true`, the inverter readout is automatically calculated from house load |
+| `inverter_name` | translated | Optional label for the inverter node |
+| `inverter_extra` | | Optional second sensor shown in a small circle on the inverter (e.g. inverter temperature or efficiency) |
+| `inverter_limit` | `11000` | W at which the battery and inverter outlines turn red (`battery_max_power` still works) |
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, extra, parent, enabled}`. `parent` nests a sub-meter under another device's entity id; `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `devices` | `[]` | Entity ids or `{entity, name, icon, ev_charger, color, source: grid, always_show, extra, parent, enabled}`. `parent` nests a sub-meter under another device; `ev_charger: true` marks any device (including nested sub-devices) as an EV charger with an EV icon; custom `icon` works on any ring or sub-device |
 | `subdevice_display` | `always` | How nested sub-devices are displayed: `always` (connected branches on the card), `inline` (click parent to fan out in place), or `popup` (click parent to open a panel) |
 | `subdevice_other` | `true` | Show the unmeasured remainder under a parent device (`parent W - sum(direct children W)`) as a dashed "Other" sub-node while above `hide_below` |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |

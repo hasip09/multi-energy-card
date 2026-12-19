@@ -8,6 +8,10 @@ battery_soc: sensor.battery_soc                   # %
 solar: sensor.solar_power                 # optional: solar going to the house (W)
 solar_battery: sensor.solar_to_battery    # optional: solar going straight into the battery (W)
 solar_max_power: 6000                     # W - total array capacity
+# inverter: true                          # optional: show a Hybrid Inverter between Grid/Solar/Battery and House
+# inverter_name: Inverter                 # optional label
+# inverter_power: sensor.inverter_power   # optional W sensor (blank = auto-calculated)
+# inverter_extra: sensor.inverter_temp    # optional extra reading (e.g. temperature)
 battery_scale: large                      # small | medium | large
 inverter_limit: 11000                     # W - battery outline fully red at this discharge
 fuse_rating: 100                          # A - pylon colour bands are 30/60/75/85 % of this
@@ -27,6 +31,10 @@ devices:
   - entity: sensor.pool_pump_power        # sub-meter nested under Garden
     name: Pool Pump
     parent: sensor.garden_power
+  - entity: sensor.ev_wallbox_power       # EV charger nested under Garden with EV icon
+    name: EV Wallbox
+    parent: sensor.garden_power
+    ev_charger: true                      # shows EV station icon & highlight while staying under Garden
   - entity: sensor.garden_lights_power    # sub-meter nested under Garden
     name: Garden Lights
     parent: sensor.garden_power
