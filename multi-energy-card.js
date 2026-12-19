@@ -1394,7 +1394,7 @@ class MultiEnergyCard extends HTMLElement {
 
   // ------------------------------------------------------------- layout
   // Pure geometry, hub at (0,0). Everything scales linearly with `u`.
-  _layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned = []) {
+  _layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned = [], hSpread = 1) {
     const D = 76 * u; // ring device diameter
     const r = D / 2;
     const hr = 46 * u; // house hub radius
@@ -1434,37 +1434,43 @@ class MultiEnergyCard extends HTMLElement {
 
     if (isHoriz) {
       // Horizontal (widescreen) left-to-right tree layout for House loads and their nested panels/sub-devices
-      const hSubD = (depth, isPanel) => Math.max(46 * u, D * (depth === 0 ? 1 : isPanel ? 0.84 : depth === 1 ? 0.78 : 0.72));
+      const hSubD = (depth, isPanel, dense) => Math.max(44 * u, D * (depth === 0 ? 1 : isPanel ? 0.84 : dense ? 0.67 : depth === 1 ? 0.78 : 0.72));
       const hBoxW = (sz, isPanel) => (isPanel ? sz * 1.12 : sz);
       const hBoxH = (sz, isPanel) => (isPanel ? sz * 1.06 : sz);
-      const rowGap = 10 * u;
-      const colGap = 58 * u;
       const kidsOfH = (dev) => (subAlways ? visKidsOf(dev) : []);
-      const treeH = (dev, depth) => {
+      const isDenseLeafSet = (kids) => kids.length >= 5 && kids.every((k) => !kidsOfH(k).length);
+      const colGap = 58 * u * hSpread;
+      const treeH = (dev, depth, dense = false) => {
         if (!dev) return D;
-        const sz = hSubD(depth, !!dev.isPanel);
+        const sz = hSubD(depth, !!dev.isPanel, dense);
         const ownH = hBoxH(sz, !!dev.isPanel);
         const kids = kidsOfH(dev);
         if (!kids.length) return ownH;
-        const sumH = kids.reduce((a, k) => a + treeH(k, depth + 1), 0) + (kids.length - 1) * rowGap;
+        const dk = isDenseLeafSet(kids);
+        const rgap = (dk ? 7 : 10) * u;
+        const sumH = kids.reduce((a, k) => a + treeH(k, depth + 1, dk), 0) + (kids.length - 1) * rgap;
         return Math.max(ownH, sumH);
       };
       const activeRing = ring.filter(Boolean);
       if (activeRing.length) {
         const heights = activeRing.map((d) => treeH(d, 0));
-        const totH = heights.reduce((a, b) => a + b, 0) + (activeRing.length - 1) * rowGap;
+        const rGap0 = 10 * u;
+        const totH = heights.reduce((a, b) => a + b, 0) + (activeRing.length - 1) * rGap0;
         let curY = -totH / 2;
         const placeRight = (parNode, dev, depth, y0, slotH) => {
           const kids = kidsOfH(dev);
           if (!kids.length) return;
+          const dk = isDenseLeafSet(kids);
+          const rgap = (dk ? 7 : 10) * u;
           const parHalfW = hBoxW(parNode.D, !!(parNode.dev && parNode.dev.isPanel)) / 2;
-          const maxKidHalfW = Math.max(...kids.map((k) => hBoxW(hSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
+          const maxKidHalfW = Math.max(...kids.map((k) => hBoxW(hSubD(depth, !!k.isPanel, dk), !!k.isPanel) / 2));
           const nextX = parNode.x + parHalfW + colGap + maxKidHalfW;
-          const khs = kids.map((k) => treeH(k, depth));
-          const kTotH = khs.reduce((a, b) => a + b, 0) + (kids.length - 1) * rowGap;
+          const khs = kids.map((k) => treeH(k, depth, dk));
+          const kTotH = khs.reduce((a, b) => a + b, 0) + (kids.length - 1) * rgap;
           let cy = y0 + (slotH - kTotH) / 2;
+          const nK = kids.length;
           kids.forEach((kd, idx) => {
-            const Dc = hSubD(depth, !!kd.isPanel);
+            const Dc = hSubD(depth, !!kd.isPanel, dk);
             const hSlot = khs[idx];
             const node = {
               dev: kd,
@@ -1477,12 +1483,14 @@ class MultiEnergyCard extends HTMLElement {
               depth,
               fromGrid: false,
               horiz: 1,
+              termFrac: nK > 1 ? (idx - (nK - 1) / 2) / ((nK - 1) / 2) : 0,
             };
             subItems.push(node);
             placeRight(node, kd, depth + 1, cy, hSlot);
-            cy += hSlot + rowGap;
+            cy += hSlot + rgap;
           });
         };
+        const nR = activeRing.length;
         activeRing.forEach((dev, idx) => {
           const hSlot = heights[idx];
           const cy = curY + hSlot / 2;
@@ -1490,10 +1498,11 @@ class MultiEnergyCard extends HTMLElement {
           const it = {
             dev, R: Math.hypot(cx, cy), D, r: hBoxW(D, !!dev.isPanel) / 2, hr2: hBoxH(D, !!dev.isPanel) / 2,
             ux: 1, uy: 0, x: cx, y: cy, horiz: 1,
+            termFrac: nR > 1 ? (idx - (nR - 1) / 2) / ((nR - 1) / 2) : 0,
           };
           items.push(it);
           placeRight(it, dev, 1, curY, hSlot);
-          curY += hSlot + rowGap;
+          curY += hSlot + rGap0;
         });
       }
     } else if (hasRingSubs) {
@@ -1710,7 +1719,7 @@ class MultiEnergyCard extends HTMLElement {
           // In widescreen horizontal mode, inverter branches sit above/below the inverter and expand horizontally LEFT
           // (clear of Solar / Battery), keeping vertical height compact so the whole diagram scales up across the widescreen!
           const rowGap = 10 * u;
-          const colGap = 44 * u;
+          const colGap = 44 * u * hSpread;
           const kidsOfI = (dev) => (subAlways ? visKidsOf(dev) : []);
           const invTreeH = (dev, depth) => {
             const sz = depth === 0 ? D : invSubD(depth, !!dev.isPanel);
@@ -1729,6 +1738,7 @@ class MultiEnergyCard extends HTMLElement {
             const khs = kids.map((k) => invTreeH(k, depth));
             const kTotH = khs.reduce((a, b) => a + b, 0) + (kids.length - 1) * rowGap;
             let cy = y0 + (slotH - kTotH) / 2;
+            const nK = kids.length;
             const out = [];
             kids.forEach((kd, idx) => {
               const Dc = invSubD(depth, !!kd.isPanel);
@@ -1737,6 +1747,7 @@ class MultiEnergyCard extends HTMLElement {
                 dev: kd, par: parRel, D: Dc, r: boxW(Dc, !!kd.isPanel) / 2, hr2: boxH(Dc, !!kd.isPanel) / 2,
                 rx: nextX, ry: cy + hSlot / 2,
                 depth, fromGrid: false, fromInv: true, horiz: -1,
+                termFrac: nK > 1 ? (idx - (nK - 1) / 2) / ((nK - 1) / 2) : 0,
               };
               out.push(sn);
               out.push(...placeInvLeft(sn, kd, depth + 1, cy, hSlot));
@@ -1836,12 +1847,12 @@ class MultiEnergyCard extends HTMLElement {
       const invHalfR = allRel.length ? Math.max(iw / 2, ...allRel.map((n) => n.rx + n.r)) : iw / 2;
       // In horizontal mode the inverter branch sits cleanly ABOVE solar / BELOW battery, so xc stays close to the inverter!
       const invHalfL = !isHoriz && allRel.length ? Math.max(iw / 2, ...allRel.map((n) => -(n.rx - n.r))) : iw / 2;
-      const ix = Math.min(minLeft - 28 * u - invHalfR, -(hr + iw / 2 + 44 * u));
+      const ix = Math.min(minLeft - 28 * u - invHalfR, -(hr + iw / 2 + 44 * u * (isHoriz ? hSpread : 1)));
       inv = { x: ix, y: iy, w: iw, h: ih };
       const invL = ix - iw / 2;
       xc = Math.min(
-        ix - invHalfL - (isHoriz ? 52 : 44) * u - colHalfR,
-        invL - 48 * u - colHalfR,
+        ix - invHalfL - (isHoriz ? 56 * hSpread : 44) * u - colHalfR,
+        invL - 48 * u * (isHoriz ? hSpread : 1) - colHalfR,
         invL - Math.abs(gy - iy) / tanW - pw / 2,
         hasBat ? invL - Math.abs(batAy - iy) / tanW - (multi ? Wb / 2 + 10 * u : bw / 2) : invL - 48 * u - colHalfR,
         ...(hasSolar && hasSB ? [invL - 12 * u - sw / 2 - 84 * u] : [])
@@ -1947,14 +1958,26 @@ class MultiEnergyCard extends HTMLElement {
     const hasSolar = !!(c.solar || sbl.length);
     const hasSB = !!(sbl.length && hasBat);
     const hasInv = mecHasInverter(c);
-    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
+    let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned, 1);
     // Scale proportionally to fit BOTH width AND (when fit_screen / max_height is active) available screen height.
     const uW = W / L.needW;
     const uMax = Math.max(1, Number(c.max_scale) || 3);
     const uH = availH > 0 ? availH / L.H : Infinity;
     const u = Math.max(0.35, Math.min(uMax, uW, uH));
     this._k = Math.max(1, u); // sizes that are fixed in pixels (lines, borders, glows, pulses) grow with it
-    if (u !== 1) L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned);
+    let hSpread = 1;
+    if (c.layout_mode === 'horizontal' && L.needW * u < W * 0.94) {
+      // Gently expand horizontal column gaps to fill extra widescreen space smoothly
+      const extraRatio = W / Math.max(1, L.needW * u);
+      hSpread = Math.min(2.1, Math.max(1, 1 + (extraRatio - 1) * 0.85));
+    }
+    if (u !== 1 || hSpread !== 1) {
+      L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned, hSpread);
+      if (hSpread > 1 && L.needW > W) {
+        const shrink = Math.max(1, 1 + (hSpread - 1) * ((W - L.needW / hSpread) / Math.max(1, L.needW - L.needW / hSpread)) * 0.85);
+        L = this._layout(u, ring, pinned, hasBat, hasSolar, hasSB, hasInv, invPinned, shrink);
+      }
+    }
     const { D, r, hr, rg, pw, pTop, pBot, bw, bh, by0, by1, xc, nb, multi, Wb, busT, busB } = L;
     const sx = L.ox + Math.max(0, (W - L.needW) / 2); // hub x
     const sy = L.oy; // hub y
@@ -2151,11 +2174,13 @@ class MultiEnergyCard extends HTMLElement {
     };
     L.items.forEach((it) => {
       if (it.horiz) {
-        const x0 = sx + hr, y0 = sy;
+        const yOff = (it.termFrac || 0) * hr * 0.44;
+        const xOff = Math.sqrt(Math.max(0, hr * hr - yOff * yOff));
+        const x0 = sx + xOff, y0 = sy + yOff;
         const hw = ((it.D || D) * (it.dev.isPanel ? 1.12 : 1)) / 2;
         const x1 = sx + it.x - hw, y1 = sy + it.y;
-        const mx = (x0 + x1) / 2;
-        this._addWire('d:' + it.dev.entity, `M${x0} ${y0} C${mx} ${y0} ${mx} ${y1} ${x1} ${y1}`);
+        const c1x = x0 + (x1 - x0) * 0.42, c2x = x0 + (x1 - x0) * 0.58;
+        this._addWire('d:' + it.dev.entity, `M${x0} ${y0} C${c1x} ${y0} ${c2x} ${y1} ${x1} ${y1}`);
       } else if (it.fork) {
         // curved branch from the trunk's split point out to the node
         const S = [sx + it.fork.ux * it.fork.Rs, sy + it.fork.uy * it.fork.Rs];
@@ -2225,11 +2250,14 @@ class MultiEnergyCard extends HTMLElement {
       const parRect = !!(s.par.dev && s.par.dev.isPanel);
       if (s.horiz) {
         const parHW = (parSz * (parRect ? 1.12 : 1)) / 2;
+        const parHH = (parSz * (parRect ? 1.06 : 1)) / 2;
+        const yOff = (s.termFrac || 0) * parHH * (parRect ? 0.68 : 0.44);
+        const xEdge = parRect ? parHW : Math.sqrt(Math.max(0, parHW * parHW - yOff * yOff));
         const chHW = (s.D * (s.dev.isPanel ? 1.12 : 1)) / 2;
-        const x0 = px + s.horiz * parHW, y0 = py;
+        const x0 = px + s.horiz * xEdge, y0 = py + yOff;
         const x1 = cx - s.horiz * chHW, y1 = cy;
-        const mx = (x0 + x1) / 2;
-        this._addWire('sub:' + s.dev.entity, `M${x0} ${y0} C${mx} ${y0} ${mx} ${y1} ${x1} ${y1}`);
+        const c1x = x0 + (x1 - x0) * 0.42, c2x = x0 + (x1 - x0) * 0.58;
+        this._addWire('sub:' + s.dev.entity, `M${x0} ${y0} C${c1x} ${y0} ${c2x} ${y1} ${x1} ${y1}`);
       } else {
         const [sx0, sy0] = edgePt(px, py, parSz, parRect, cx - px, cy - py);
         const [ex0, ey0] = edgePt(cx, cy, s.D, !!s.dev.isPanel, px - cx, py - cy);
@@ -2310,7 +2338,7 @@ class MultiEnergyCard extends HTMLElement {
     path.setAttribute('class', 'w');
     path.setAttribute('fill', 'none');
     const k = this._k || 1;
-    path.setAttribute('stroke-width', (2 * k).toFixed(2));
+    path.setAttribute('stroke-width', (1.8 * k).toFixed(2));
     path.setAttribute('stroke-linecap', 'round');
     path.setAttribute('stroke-linejoin', 'round');
     path.setAttribute('stroke', 'var(--divider-color,#555)');
@@ -3222,7 +3250,7 @@ class MultiEnergyCard extends HTMLElement {
       });
     }
     w.path.setAttribute('stroke', active ? mix.reduce((x, y) => (y[0] > x[0] ? y : x))[1] : 'var(--divider-color,#555)');
-    w.path.setAttribute('opacity', active ? '0.45' : '0.6');
+    w.path.setAttribute('opacity', active ? '0.36' : '0.5');
     if (active) this._place(w);
   }
 
@@ -3358,17 +3386,6 @@ const MEC_TAB_DEVICES = [
   },
   { name: 'subdevice_other', selector: { boolean: {} } },
 ];
-// the group options are greyed out until grouping is switched on
-const mecTabGroups = (on) =>
-  [
-    { name: 'grouping', selector: { boolean: {} } },
-    { name: 'group_by', selector: MEC_SEL([{ value: 'area', label: 'Area' }, { value: 'label', label: 'Label' }]) },
-    { name: 'group_expand', selector: MEC_SEL([{ value: 'popup', label: 'Pop-up' }, { value: 'inline', label: 'In place' }]) },
-    { name: 'group_timeout', selector: MEC_NUM(0, 300, 's') },
-    { name: 'group_min', selector: MEC_NUM(1, 10) },
-    { name: 'group_ungrouped', selector: MEC_SEL([{ value: 'ring', label: 'Leave as they are' }, { value: 'other', label: 'Collect into "Other"' }]) },
-    { name: 'group_labels', selector: { text: { multiple: true } } },
-  ].map((f, i) => (i && !on ? { ...f, disabled: true } : f));
 const MEC_TAB_DISPLAY = [
   { name: 'title', selector: { text: {} } },
   {
@@ -3399,7 +3416,7 @@ const MEC_TAB_DISPLAY = [
   { name: 'speed', selector: MEC_NUM(0.1, 5, '', 0.1) },
 ];
 const MEC_TAB_LABELS = MEC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
-const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
+const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['display', 'Display'], ['labels', 'Labels']];
 const MEC_EDITOR_DEFAULTS = {
   phases: 1, battery_scale: 'large', layout_mode: 'radial', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', fit_screen: true, max_height: 0, max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
@@ -3478,13 +3495,12 @@ class MultiEnergyCardEditor extends HTMLElement {
     if (this._exForm) this._exForm.hass = h;
     this._rows.forEach((r) => r.form && (r.form.hass = h));
     this._devices_render();
-    this._preview();
   }
 
   _label = (s) => MEC_EDITOR_LABELS[s.name] || s.title || s.name;
 
   _schemaFor(name) {
-    return { power: MEC_TAB_POWER, devices: MEC_TAB_DEVICES, groups: mecTabGroups(!!this._cfg.grouping), display: MEC_TAB_DISPLAY, labels: MEC_TAB_LABELS }[name];
+    return { power: MEC_TAB_POWER, devices: MEC_TAB_DEVICES, display: MEC_TAB_DISPLAY, labels: MEC_TAB_LABELS }[name];
   }
 
   _build() {
@@ -3542,14 +3558,9 @@ class MultiEnergyCardEditor extends HTMLElement {
         <h4>Add a sensor that is not listed</h4>
         <div class="add"></div>
       </div>
-      <div class="pane" data-p="groups">
-        <div class="hint">Gather loads by area or label. Click a group to see its members; loads below the hide threshold sit under "Low demand". With more than 19 loads showing, the busiest keep their own node and the rest gather in "Other".</div>
-        <div class="f"></div>
-        <div class="gprev"></div>
-      </div>
       <div class="pane" data-p="display"><div class="f"></div></div>
       <div class="pane" data-p="labels"><div class="hint">Leave blank to use the Home Assistant language.</div><div class="f"></div></div>
-      <div class="hint" style="margin-top:14px">Advanced options (<code>exclude</code> text patterns, <code>group_labels</code>, ...) can also be set in the YAML editor.</div>`;
+      <div class="hint" style="margin-top:14px">Advanced options (<code>exclude</code> text patterns, ...) can also be set in the YAML editor.</div>`;
     const bar = this._root.querySelector('.tabs');
     MEC_TABS.forEach(([id, label]) => {
       const b = document.createElement('button');
@@ -3627,7 +3638,6 @@ class MultiEnergyCardEditor extends HTMLElement {
       this._forms[id] = f;
       if (this._data) f.data = this._data;
     }
-    this._preview();
   }
 
   _devices() {
@@ -3673,53 +3683,12 @@ class MultiEnergyCardEditor extends HTMLElement {
     });
     this._data = data;
     Object.values(this._forms).forEach((f) => (f.data = data));
-    const on = !!this._cfg.grouping;
-    if (this._forms.groups && this._gOn !== on) this._forms.groups.schema = mecTabGroups(on);
-    this._gOn = on;
     const w = this._words();
     if (this._exForm && w.join(',') !== this._typed) {
       this._typed = w.join(',');
       this._exForm.data = { exclude_words: w.join(', ') };
     }
     this._devices_render();
-    this._preview();
-  }
-
-  // the groups the included devices would fall into, so you can see what grouping does before relying on it
-  _preview() {
-    const el = this._root && this._root.querySelector('.gprev');
-    if (!el) return;
-    el.textContent = '';
-    if (!this._cfg.grouping || !this._hass || this._tab !== 'groups') return;
-    const cfg = { ...this._cfg, group_by: this._cfg.group_by || 'area' };
-    const min = Math.max(1, Number(this._cfg.group_min == null ? 2 : this._cfg.group_min) || 1);
-    const by = new Map();
-    let none = 0;
-    this._model()
-      .filter((r) => r.on && !mecIsVirtualPanel(r.id) && !(r.d && typeof r.d === 'object' && (r.d.source === 'grid' || r.d.source === 'inverter' || r.d.parent)))
-      .forEach((r) => {
-        const g = mecGroupOf(this._hass, r.id, cfg);
-        if (!g) none++;
-        else by.set(g.key, { name: g.name, n: (by.get(g.key) ? by.get(g.key).n : 0) + 1 });
-      });
-    const chips = [];
-    [...by.values()].sort((a, b) => b.n - a.n).forEach((g) => (g.n < min ? (none += g.n) : chips.push(`${g.name} · ${g.n}`)));
-    if (none) chips.push(`${this._cfg.group_ungrouped === 'other' ? 'Other' : 'No group'} · ${none}`);
-    const h = document.createElement('h4');
-    h.textContent = 'Preview of the groups';
-    el.appendChild(h);
-    if (!chips.length) {
-      const e = document.createElement('div');
-      e.className = 'hint';
-      e.textContent = 'No devices to group yet.';
-      el.appendChild(e);
-    }
-    chips.forEach((c) => {
-      const s = document.createElement('span');
-      s.className = 'chip';
-      s.textContent = c;
-      el.appendChild(s);
-    });
   }
 
   // one entry per power sensor (plus any configured sensor that is not one), each with an include tick and its options
