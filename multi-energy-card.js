@@ -108,6 +108,12 @@ const mecBatteryIcon = (soc, charging) => {
 const mecRgba = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
 const mecTint = (hex, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) + (255 - parseInt(hex.slice(i, i + 2), 16)) * t).toString(16).padStart(2, '0')).join('');
 const mecHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mecLuminance = (col) => {
+  const s = String(col || '');
+  const m = s.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  const [r, g, b] = m ? [+m[1], +m[2], +m[3]] : /^#[0-9a-f]{6}$/i.test(s) ? mecHex(s) : [100, 100, 100];
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+};
 const mecFillColor = (soc) => {
   const st = MEC_FILL_STOPS;
   if (isNaN(soc)) return st[0][1];
@@ -776,19 +782,23 @@ class MultiEnergyCard extends HTMLElement {
           .batt .sheen.b{background:linear-gradient(to top,var(--sh0,rgba(230,190,255,0)) 22%,var(--shc2,rgba(230,190,255,.55)) 40%,var(--sh0,rgba(230,190,255,0)) 58%)}
           .batt.charging .sheen{opacity:1;animation:mec-rise var(--cd) linear infinite}
           .batt.charging .sheen.b{animation-duration:calc(var(--cd) * 1.6);animation-delay:calc(var(--cd) * -.7)}
-          .batt .bolt{position:absolute;left:50%;top:13%;width:calc(var(--fsz,12.5px) * 2.3 * var(--bsc,1));height:auto;fill:#fff;
-                      opacity:0;transform:translateX(-50%);filter:drop-shadow(0 0 3px rgba(0,0,0,.55))}
+          .batt .bolt{position:absolute;left:50%;top:13%;width:calc(var(--fsz,12.5px) * 2.3 * var(--bsc,1));height:auto;fill:var(--fc,#b44cff);
+                      opacity:0;transform:translateX(-50%);filter:drop-shadow(0 0 2px rgba(0,0,0,.25));transition:fill .5s}
+          .batt.bolt-light .bolt{fill:#fff;filter:drop-shadow(0 0 3px rgba(0,0,0,.55))}
           .batt.charging .bolt{opacity:1;animation:mec-pulse 1.1s ease-in-out infinite}
           .batt .txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-                     gap:2px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7),0 0 2px rgba(0,0,0,.45);pointer-events:none;padding-top:6%}
+                     gap:2px;color:var(--primary-text-color,#e1e1e1);text-shadow:0 0 6px var(--ha-card-background,var(--card-background-color,#1c1c1c));
+                     pointer-events:none;padding-top:6%;transition:color .5s}
+          .batt.txt-light .txt{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.65),0 0 2px rgba(0,0,0,.4)}
+          .batt.txt-dark .txt{color:#161616;text-shadow:0 1px 2px rgba(255,255,255,.65)}
           .batt.lowh .bolt{display:none}
           .batt .nm{max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(var(--fsz,12.5px) * 1.05 * var(--bsc,1));font-weight:600;line-height:1.15;opacity:.95}
-          .batt .pct{font-size:calc(var(--fsz,12.5px) * 2.7 * var(--bsc,1));font-weight:700;line-height:1;white-space:nowrap}
-          .batt .kw{font-size:calc(var(--fsz,12.5px) * 1.45 * var(--bsc,1));font-weight:700;line-height:1.1;white-space:nowrap}
+          .batt .pct{font-size:calc(var(--fsz,12.5px) * 2.7 * var(--bsc,1));font-weight:700;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+          .batt .kw{font-size:calc(var(--fsz,12.5px) * 1.45 * var(--bsc,1));font-weight:700;line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
           .batt.cap .body{border-radius:7px}
           .batt.cap .fillwrap{inset:3px;border-radius:4px}
           .batt.cap .txt{inset:auto;top:calc(100% + 4px);left:50%;transform:translateX(-50%);padding-top:0;gap:1px;
-                         flex-direction:column-reverse;color:var(--primary-text-color);text-shadow:none}
+                         flex-direction:column-reverse;color:var(--primary-text-color)!important;text-shadow:none!important}
           .batt.cap .kw{font-size:var(--fsz,12.5px);font-weight:600}
           .batt.cap .pct{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:400;color:var(--secondary-text-color)}
           .node.grp{border-style:double;border-width:calc(4px * var(--k,1))}
@@ -2922,11 +2932,19 @@ class MultiEnergyCard extends HTMLElement {
     n.el.style.setProperty('--fc', o.fill);
     n.el.style.setProperty('--gl', o.glow.toFixed(1) + 'px');
     n.el.style.setProperty('--cd', o.cd.toFixed(2) + 's');
-    n.fill.style.height = (isNaN(o.soc) ? 0 : Math.max(0, Math.min(100, o.soc))) + '%';
+    const socVal = isNaN(o.soc) ? 0 : Math.max(0, Math.min(100, o.soc));
+    n.fill.style.height = socVal + '%';
     n.pct.textContent = isNaN(o.soc) ? '–' : Math.round(o.soc) + '%';
     n.kw.textContent = o.kw;
     if (n.x2 && o.x2 != null) this._setExtra(n.x2, o.x2);
     n.el.classList.toggle('charging', !!o.charging);
+    // Adaptive contrast: when fill covers the centre text (>= 55%), pick white on dark/rich fill or dark on bright yellow fill;
+    // below 55% the text sits on the card background so it uses var(--primary-text-color) (black in light theme, white in dark theme).
+    const covered = !isNaN(o.soc) && socVal >= 55;
+    const brightFill = covered && mecLuminance(o.fill) >= 170;
+    n.el.classList.toggle('txt-light', covered && !brightFill);
+    n.el.classList.toggle('txt-dark', covered && brightFill);
+    n.el.classList.toggle('bolt-light', !isNaN(o.soc) && socVal >= 82);
   }
 
   _node(key, o) {
