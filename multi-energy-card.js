@@ -70,10 +70,11 @@ const mecCleanName = (n) => {
 const mecPretty = (id) => String(id).replace(/[_-]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()); // living_room -> Living Room
 
 // names of two or more words go over two lines, split as evenly as possible ("Garage booster" -> "Garage / booster").
-// With maxLines 3, a long 3+ word name may use a third line rather than shrink to unreadable text.
+// Also treats underscores as natural word breaks ("R730_Power1" -> "R730 / Power1").
 const mecSplitLabel = (n, maxLines = 2) => {
-  const w = String(n).trim().split(/\s+/);
-  if (w.length < 2) return w.join(' ');
+  const raw = String(n).trim();
+  const w = raw.replace(/([a-zA-Z0-9])_([a-zA-Z0-9])/g, '$1 $2').split(/\s+/).filter(Boolean);
+  if (w.length < 2) return raw;
   const best = (k) => {
     let bestMax = Infinity;
     let bestLines = null;
@@ -735,10 +736,10 @@ class MultiEnergyCard extends HTMLElement {
           .node.idle{opacity:.5}
           .node.on{box-shadow:0 0 calc(var(--ng,14px) * var(--k,1)) calc(var(--ngs,-2px) * var(--k,1)) var(--c)}
           .node ha-icon{--mdc-icon-size:var(--isz,22px);display:flex;color:var(--primary-text-color)}
-          .node .val,.node .val2{font-size:var(--fsz,12.5px);font-weight:600;color:var(--primary-text-color);white-space:nowrap}
+          .node .val,.node .val2{font-size:var(--fsz,12.5px);font-weight:600;color:var(--primary-text-color);white-space:nowrap;font-variant-numeric:tabular-nums}
           .node .sub,.node .top{font-size:calc(var(--fsz,12.5px) - 2px);color:var(--secondary-text-color);white-space:nowrap}
-          .node .nm{color:var(--secondary-text-color);font-size:var(--nsz,10px);line-height:1.1;text-align:center;
-                    white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;
+          .node .nm{color:var(--secondary-text-color);font-size:var(--nsz,10px);line-height:1.08;text-align:center;
+                    white-space:pre-line;overflow-wrap:break-word;display:-webkit-box;
                     -webkit-box-orient:vertical;-webkit-line-clamp:var(--nl,2);overflow:hidden}
           .node .nm:empty{display:none}
           .node.pylon{border:none;background:transparent;border-radius:0;justify-content:flex-start;cursor:pointer}
@@ -792,24 +793,28 @@ class MultiEnergyCard extends HTMLElement {
           .batt.cap .pct{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:400;color:var(--secondary-text-color)}
           .node.grp{border-style:double;border-width:calc(4px * var(--k,1))}
           .node.sub{border-width:calc(2.5px * var(--k,1))}
+          .node.sub .val{font-size:calc(var(--fsz,12.5px) * 0.9)}
           .node.sub ha-icon{--mdc-icon-size:calc(var(--isz,22px) * 0.72);margin-bottom:1px}
           .node.ev.on ha-icon{color:var(--c)}
           .node.subother{border-style:dashed;cursor:default}
-          .node.inv{border-radius:calc(12px * var(--k,1));border-width:calc(3px * var(--k,1));padding:calc(4px * var(--k,1)) calc(5px * var(--k,1));justify-content:space-between}
-          .node.inv .inv-hd{width:100%;height:calc(22px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.28));padding-bottom:2px;margin-bottom:2px}
+          .node.inv{border-radius:calc(12px * var(--k,1));border-width:calc(3px * var(--k,1));padding:0 0 calc(4px * var(--k,1));justify-content:space-between;box-shadow:0 3px 10px rgba(0,0,0,.16)}
+          .node.inv.on{box-shadow:0 3px 10px rgba(0,0,0,.18),0 0 calc(var(--ng,14px) * var(--k,1)) calc(var(--ngs,-2px) * var(--k,1)) var(--c)}
+          .node.inv .inv-hd{box-sizing:border-box;width:100%;height:calc(24px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.25));border-radius:calc(9px * var(--k,1)) calc(9px * var(--k,1)) 0 0;background:color-mix(in srgb,var(--c) 11%,transparent);padding:calc(2px * var(--k,1)) calc(4px * var(--k,1));flex:none}
           .node.inv .inv-hd svg{width:92%;height:100%;display:block}
           .node.inv .inv-hd .led{fill:#666;transition:fill .4s}
           .node.inv.on .inv-hd .led{fill:var(--c)}
-          .node.inv .val{font-size:calc(var(--fsz,12.5px) * 1.05)}
-          .node.inv .nm{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:500}
-          .node.panel{border-radius:calc(10px * var(--k,1));padding:calc(3px * var(--k,1)) calc(5px * var(--k,1));justify-content:center;gap:1px}
+          .node.inv .val{font-size:calc(var(--fsz,12.5px) * 1.08);margin-top:1px}
+          .node.inv .nm{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:500;padding:0 3px}
+          .node.panel{border-radius:calc(10px * var(--k,1));padding:0 0 calc(3px * var(--k,1));justify-content:space-between;box-shadow:0 2px 8px rgba(0,0,0,.14)}
+          .node.panel.on{box-shadow:0 2px 8px rgba(0,0,0,.16),0 0 calc(var(--ng,14px) * var(--k,1)) calc(var(--ngs,-2px) * var(--k,1)) var(--c)}
           .node.panel.virt{cursor:default}
           .node.panel.grp{cursor:pointer}
-          .node.panel .pnl-hd{width:100%;height:calc(13px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.28));padding-bottom:1px;margin-bottom:1px;flex:none}
-          .node.panel.sub .pnl-hd{height:calc(11px * var(--k,1))}
-          .node.panel .pnl-hd svg{width:88%;height:100%;display:block}
+          .node.panel .pnl-hd{box-sizing:border-box;width:100%;height:calc(16px * var(--k,1));display:flex;align-items:center;justify-content:center;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color,rgba(128,128,128,.24));border-radius:calc(7px * var(--k,1)) calc(7px * var(--k,1)) 0 0;background:color-mix(in srgb,var(--c) 11%,transparent);padding:calc(1.5px * var(--k,1)) calc(4px * var(--k,1));flex:none}
+          .node.panel.sub .pnl-hd{height:calc(14px * var(--k,1))}
+          .node.panel .pnl-hd svg{width:84%;height:100%;display:block}
           .node.panel .pnl-hd .led{fill:#666;transition:fill .4s}
           .node.panel.on .pnl-hd .led{fill:var(--c)}
+          .node.panel .nm{padding:0 3px}
           .pn.panel{border-radius:12px}
           .x2{position:absolute;border-radius:50%;box-sizing:border-box;border:calc(2px * var(--k,1)) solid var(--c,var(--bc,#888));background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color);
                     display:flex;align-items:center;justify-content:center;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;z-index:2}
@@ -1392,19 +1397,20 @@ class MultiEnergyCard extends HTMLElement {
       // Disjoint-wedge radial tree layout: every top-level ring device owns an exclusive polar wedge
       // around the hub, and all of its nested sub-devices stay strictly inside that wedge at outer radii,
       // so no wire can ever cross under another device or sibling sub-device.
-      const subD = (depth) => Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
-      const subR = (depth) => subD(depth) / 2;
+      const subD = (depth, isPanel) => Math.max(46 * u, D * (isPanel ? 0.84 : depth === 1 ? 0.78 : 0.72));
+      const subR = (depth, isPanel) => (subD(depth, isPanel) * (isPanel ? 1.12 : 1)) / 2;
       const ringRadiusAt = (rRoot, depth) => {
         let R = rRoot;
         for (let d = 1; d <= depth; d++) {
-          const prevR = d === 1 ? r : subR(d - 1);
-          R += prevR + subR(d) + (d === 1 ? 28 : 24) * u;
+          const prevR = d === 1 ? r : subR(d - 1, false);
+          R += prevR + subR(d, false) + (d === 1 ? 28 : 24) * u;
         }
         return R;
       };
       const needSubAng = (dev, rRoot, depth) => {
         const Rc = ringRadiusAt(rRoot, depth);
-        const own = 2 * Math.asin(Math.min(0.98, (subD(depth) + 10 * u) / (2 * Rc)));
+        const effD = subD(depth, !!dev.isPanel) * (dev.isPanel ? 1.12 : 1);
+        const own = 2 * Math.asin(Math.min(0.98, (effD + 10 * u) / (2 * Rc)));
         const kids = visKidsOf(dev);
         if (!kids.length) return own;
         const kidsSum = kids.reduce((a, k) => a + needSubAng(k, rRoot, depth + 1), 0);
@@ -1437,9 +1443,8 @@ class MultiEnergyCard extends HTMLElement {
         const placeSubWedge = (parNode, parRad, dev, w0, w1, depth, fromGrid) => {
           const kids = visKidsOf(dev);
           if (!kids.length) return;
-          const Dc = subD(depth);
-          const rc = Dc / 2;
-          let Rc = parRad + parNode.r + rc + (depth === 1 ? 28 : 24) * u;
+          const maxRc = Math.max(...kids.map((k) => subR(depth, !!k.isPanel)));
+          let Rc = parRad + parNode.r + maxRc + (depth === 1 ? 28 : 24) * u;
           const kNeeds = kids.map((k) => needSubAng(k, R1, depth));
           const kTot = kNeeds.reduce((a, b) => a + b, 0) || 0.01;
           const avail = Math.max(0.01, w1 - w0);
@@ -1447,10 +1452,12 @@ class MultiEnergyCard extends HTMLElement {
           const used = Math.min(avail, kTot * 1.08);
           const halfUsed = used / 2;
           // If a parent has a very wide fan, push its children slightly further out so rays enter steeply and never graze neighbours
-          if (halfUsed > 0.5) Rc += (halfUsed - 0.5) * 65 * u;
+          if (halfUsed > 0.6) Rc += (halfUsed - 0.6) * 42 * u;
           const mid = (w0 + w1) / 2;
           let curA = mid - halfUsed;
           kids.forEach((kd, idx) => {
+            const Dc = subD(depth, !!kd.isPanel);
+            const rc = subR(depth, !!kd.isPanel);
             const swA = (kNeeds[idx] / kTot) * used;
             const a = curA + swA / 2;
             const node = {
@@ -1477,7 +1484,7 @@ class MultiEnergyCard extends HTMLElement {
           if (dev) {
             const it = { dev, R: R1, ux: Math.cos(mid), uy: Math.sin(mid), x: R1 * Math.cos(mid), y: R1 * Math.sin(mid) };
             items.push(it);
-            placeSubWedge({ x: it.x, y: it.y, r }, R1, dev, curA, curA + w, 1, false);
+            placeSubWedge({ x: it.x, y: it.y, r: dev.isPanel ? (D * 1.12) / 2 : r, D, dev }, R1, dev, curA, curA + w, 1, false);
           }
           curA += w;
         }
@@ -1588,32 +1595,46 @@ class MultiEnergyCard extends HTMLElement {
       const iw = 76 * u;
       const ih = 82 * u;
       const iy = 0;
-      // Pre-compute inverter-fed branches (e.g. Garden Panel) relative to inverter centre (0, 0),
-      // placing odd/even branches cleanly above (-90 deg) and below (+90 deg) the inverter.
+      // Pre-compute inverter-fed branches (e.g. Garden Panel) as a clean vertical tidy tree
+      // growing upward (dir = -1) or downward (dir = +1) from the inverter with zero overlaps.
       const relInv = [];
       const relInvSubs = [];
       if (invPinned.length) {
-        const subD2 = (depth) => Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
-        const buildRelSubs = (parRel, dev, baseAng, depth) => {
+        const invSubD = (depth, isPanel) => Math.max(46 * u, D * (isPanel ? 0.84 : depth === 1 ? 0.78 : 0.72));
+        const boxW = (sz, isPanel) => (isPanel ? sz * 1.12 : sz);
+        const boxH = (sz, isPanel) => (isPanel ? sz * 1.06 : sz);
+        const hGap = 16 * u;
+        const vGap = 28 * u;
+        const subTreeW = (dev, depth) => {
+          const sz = depth === 0 ? D : invSubD(depth, !!dev.isPanel);
+          const ownW = boxW(sz, !!dev.isPanel);
+          const kids = subAlways ? visKidsOf(dev) : [];
+          if (!kids.length) return ownW;
+          const kidsW = kids.reduce((a, k) => a + subTreeW(k, depth + 1), 0) + (kids.length - 1) * hGap;
+          return Math.max(ownW, kidsW);
+        };
+        const placeInvTree = (parRel, dev, dir, depth) => {
           const kids = subAlways ? visKidsOf(dev) : [];
           if (!kids.length) return [];
-          const Dc = subD2(depth);
-          const rc = Dc / 2;
-          const m = kids.length;
-          let dist = parRel.r + rc + 26 * u;
-          const minSt = (dd) => 2 * Math.asin(Math.min(0.95, (Dc + 10 * u) / (2 * dd)));
-          while (m > 1 && (m - 1) * minSt(dist) > 2.2) dist *= 1.08;
-          const step = m > 1 ? Math.max(minSt(dist), 0.48) : 0;
+          const widths = kids.map((k) => subTreeW(k, depth));
+          const totW = widths.reduce((a, b) => a + b, 0) + (kids.length - 1) * hGap;
+          const parHalfH = boxH(parRel.D, !!(parRel.dev && parRel.dev.isPanel)) / 2;
+          const maxKidHalfH = Math.max(...kids.map((k) => boxH(invSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
+          const nextY = parRel.ry + dir * (parHalfH + maxKidHalfH + vGap);
+          let curX = parRel.rx - totW / 2;
           const out = [];
           kids.forEach((kd, idx) => {
-            const a = baseAng + (idx - (m - 1) / 2) * step;
+            const Dc = invSubD(depth, !!kd.isPanel);
+            const bwK = boxW(Dc, !!kd.isPanel);
+            const wSlot = widths[idx];
             const sn = {
-              dev: kd, par: parRel, D: Dc, r: rc,
-              rx: parRel.rx + dist * Math.cos(a), ry: parRel.ry + dist * Math.sin(a),
+              dev: kd, par: parRel, D: Dc, r: bwK / 2,
+              rx: curX + wSlot / 2, ry: nextY,
               depth, fromGrid: false, fromInv: true,
             };
             out.push(sn);
-            out.push(...buildRelSubs(sn, kd, a, depth + 1));
+            out.push(...placeInvTree(sn, kd, dir, depth + 1));
+            curX += wSlot + hGap;
           });
           return out;
         };
@@ -1621,16 +1642,17 @@ class MultiEnergyCard extends HTMLElement {
         const botList = invPinned.filter((_, idx) => idx % 2 === 1);
         [[-1, topList], [1, botList]].forEach(([dir, arr]) => {
           if (!arr.length) return;
-          const y0 = dir * (ih / 2 + 40 * u + r);
           const groups = arr.map((dev) => {
-            const root = { dev, dir, r, rx: 0, ry: y0 };
-            const subs = buildRelSubs(root, dev, (dir * Math.PI) / 2, 1);
+            const rootH = boxH(D, !!dev.isPanel);
+            const y0 = dir * (ih / 2 + 34 * u + rootH / 2);
+            const root = { dev, dir, D, r: boxW(D, !!dev.isPanel) / 2, rx: 0, ry: y0 };
+            const subs = placeInvTree(root, dev, dir, 1);
             const allN = [root, ...subs];
             const minRx = Math.min(...allN.map((n) => n.rx - n.r));
             const maxRx = Math.max(...allN.map((n) => n.rx + n.r));
             return { root, subs, minRx, maxRx, w: maxRx - minRx };
           });
-          const gapX = 18 * u;
+          const gapX = 20 * u;
           const totW = groups.reduce((a, g) => a + g.w, 0) + Math.max(0, groups.length - 1) * gapX;
           let curX = -totW / 2;
           groups.forEach((g) => {
@@ -1948,6 +1970,15 @@ class MultiEnergyCard extends HTMLElement {
     L.trunks.forEach((t) => {
       this._addWire(t.key, `M${sx + t.ux * hr} ${sy + t.uy * hr} L${sx + t.ux * t.Rs} ${sy + t.uy * t.Rs}`);
     });
+    // Exact border intersection point for either a circle or rectangular panel box
+    const edgePt = (cx, cy, sz, isRect, dx, dy) => {
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      if (!isRect) return [cx + ux * (sz / 2), cy + uy * (sz / 2)];
+      const hw = (sz * 1.12) / 2, hh = (sz * 1.06) / 2;
+      const t = Math.min(Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : 1e9, Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : 1e9);
+      return [cx + ux * t, cy + uy * t];
+    };
     L.items.forEach((it) => {
       if (it.fork) {
         // curved branch from the trunk's split point out to the node
@@ -1955,16 +1986,14 @@ class MultiEnergyCard extends HTMLElement {
         const C = [sx + it.x, sy + it.y];
         const dv = Math.hypot(S[0] - C[0], S[1] - C[1]);
         const v = [(S[0] - C[0]) / dv, (S[1] - C[1]) / dv];
-        const E = [C[0] + v[0] * r, C[1] + v[1] * r];
+        const E = edgePt(C[0], C[1], D, !!it.dev.isPanel, v[0], v[1]);
         const k = 0.5 * Math.hypot(E[0] - S[0], E[1] - S[1]);
         const c1 = [S[0] + it.fork.ux * k, S[1] + it.fork.uy * k];
         const c2 = [E[0] + v[0] * k, E[1] + v[1] * k];
         this._addWire('d:' + it.dev.entity, `M${S[0]} ${S[1]} C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${E[0]} ${E[1]}`);
       } else {
-        this._addWire(
-          'd:' + it.dev.entity,
-          `M${sx + it.ux * hr} ${sy + it.uy * hr} L${sx + it.x - it.ux * r} ${sy + it.y - it.uy * r}`
-        );
+        const [ex, ey] = edgePt(sx + it.x, sy + it.y, D, !!it.dev.isPanel, -it.ux, -it.uy);
+        this._addWire('d:' + it.dev.entity, `M${sx + it.ux * hr} ${sy + it.uy * hr} L${ex} ${ey}`);
       }
     });
 
@@ -2010,16 +2039,17 @@ class MultiEnergyCard extends HTMLElement {
       const cx = sx + it.x, cy = sy + it.y;
       const ax = ivx + Math.max(-L.inv.w * 0.28, Math.min(L.inv.w * 0.28, cx - ivx));
       const ay = ivy + it.dir * (L.inv.h / 2);
-      const dx = cx - ax, dy = cy - ay, d = Math.hypot(dx, dy) || 1;
-      const ux = dx / d, uy = dy / d;
-      this._addWire('d:' + it.dev.entity, `M${ax} ${ay} L${cx - ux * it.r} ${cy - uy * it.r}`);
+      const [ex, ey] = edgePt(cx, cy, it.D || D, !!it.dev.isPanel, ax - cx, ay - cy);
+      this._addWire('d:' + it.dev.entity, `M${ax} ${ay} L${ex} ${ey}`);
     });
     (L.subItems || []).forEach((s) => {
       const px = sx + s.par.x, py = sy + s.par.y;
       const cx = sx + s.x, cy = sy + s.y;
-      const dx = cx - px, dy = cy - py, d = Math.hypot(dx, dy) || 1;
-      const ux = dx / d, uy = dy / d;
-      this._addWire('sub:' + s.dev.entity, `M${px + ux * s.par.r} ${py + uy * s.par.r} L${cx - ux * s.r} ${cy - uy * s.r}`);
+      const parSz = s.par.D || (s.par.r * 2);
+      const parRect = !!(s.par.dev && s.par.dev.isPanel);
+      const [sx0, sy0] = edgePt(px, py, parSz, parRect, cx - px, cy - py);
+      const [ex0, ey0] = edgePt(cx, cy, s.D, !!s.dev.isPanel, px - cx, py - cy);
+      this._addWire('sub:' + s.dev.entity, `M${sx0} ${sy0} L${ex0} ${ey0}`);
     });
     L.pins.forEach((p) => {
       const exp = subMode !== 'always' && p.dev.hasChildren;
@@ -2142,8 +2172,8 @@ class MultiEnergyCard extends HTMLElement {
   }
 
   _addNode(key, x, y, size, o) {
-    const pw0 = o.panel && !o.box ? size * 1.08 : size;
-    const ph0 = o.panel && !o.box ? size * 1.04 : size;
+    const pw0 = o.panel && !o.box ? size * 1.12 : size;
+    const ph0 = o.panel && !o.box ? size * 1.06 : size;
     const box = o.box || { l: x - pw0 / 2, t: y - ph0 / 2, w: pw0, h: ph0 };
     const el = document.createElement('div');
     el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.inv ? ' inv' : '') + (o.panel ? ' panel' : '') + (o.virt ? ' virt' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '') + (o.ev ? ' ev' : '');
@@ -2207,14 +2237,15 @@ class MultiEnergyCard extends HTMLElement {
       el.appendChild(svg);
     }
     if (o.label) {
-      const text = mecSplitLabel(o.label, o.noIcon ? 3 : 2);
+      const text = mecSplitLabel(o.label, o.noIcon && !o.panel ? 3 : 2);
       const longest = Math.max(...text.split('\n').map((l) => l.length));
-      const base = longest <= 7 ? 10.5 : longest <= 9 ? 9.5 : longest <= 11 ? 8.5 : 7.5;
+      const base = longest <= 6 ? 10.5 : longest <= 8 ? 9.4 : longest <= 10 ? 8.3 : longest <= 12 ? 7.5 : 6.9;
+      const subScale = o.sub ? 0.92 : 1;
       const nm = el.querySelector('.nm');
       nm.textContent = text;
-      nm.style.setProperty('--nsz', (base * Math.max(0.75, this._layoutInfo.u)).toFixed(1) + 'px');
+      nm.style.setProperty('--nsz', (base * subScale * Math.max(0.75, this._layoutInfo.u)).toFixed(1) + 'px');
       nm.style.setProperty('--nl', Math.max(2, text.split('\n').length));
-      nm.style.maxWidth = Math.round(size * 0.8) + 'px';
+      nm.style.maxWidth = Math.round(box.w * (o.panel || o.inv ? 0.9 : 0.82)) + 'px';
       el.title = o.label;
     }
     let badge = null;
