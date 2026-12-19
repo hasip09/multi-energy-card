@@ -113,6 +113,8 @@ devices:
 | `solar_battery` | | Optional: solar power going straight into the battery (W). Adds a second cable from the panel to the battery |
 | `solar_max_power` | `6000` | Total array capacity (W); the icon is fully lit when `solar` + `solar_battery` reach this |
 | `battery` / `battery_invert` | | Single signed battery sensor fallback |
+| `grid_extra`, `solar_extra`, `house_extra`, `battery_extra` | | Optional second sensor shown in a small circle on the pylon, solar panel, house or battery (see [Extra readings](#extra-readings)). Batteries 2 and 3 take `extra` inside `batteries:` |
+| `extra_size` | `small` | Text size of the extra readings: `small`, or `large` (2 px bigger) |
 | `kw_decimals` | `1` | Decimal places for readings of 1 kW or more: `1` (1.2 kW) or `2` (1.23 kW) |
 | `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions, so a card twice as wide is twice as tall. `1` = never enlarge beyond the natural size |
 | `grid_history` | `true` | Click the pylon to open a pop-up with a start and end date/time, a line chart of the grid power and the total energy imported and exported. `false` opens the sensor's details instead |
@@ -147,7 +149,7 @@ devices:
 
 Devices not marked `source: grid` or `always_show` hide automatically when idle.
 
-### Extra reading on a device
+### Extra readings
 
 Give a device an `extra` sensor and a small circle appears on its node, by default on the side opposite the incoming cable (it moves round the node to a free spot if that would overlap a neighbour or leave the card), showing a second number, for example the car's state of charge:
 
@@ -158,6 +160,19 @@ devices:
     source: grid
     extra: sensor.car_battery_level   # shown as 20%
 ```
+
+The same works on the other elements of the card: `grid_extra` (pylon), `solar_extra` (solar panel), `house_extra` (house), `battery_extra` (battery 1) and `extra:` on each entry of `batteries:`, for example the grid voltage, panel irradiance, indoor humidity or battery temperature:
+
+```yaml
+grid_extra: sensor.grid_voltage
+battery_extra: sensor.battery_temperature
+batteries:
+  - name: Loft battery
+    charge: sensor.loft_charge
+    extra: sensor.loft_battery_temperature
+```
+
+Each circle starts on the side away from the element's cable (the pylon, panel and house to the left, batteries to the lower right) and moves to a free spot if needed. `extra_size: large` makes the text 2 px bigger. Groups don't have an extra reading.
 
 The circle only exists when `extra` is set. It shows the sensor's value with its unit (`%` or a short unit like `°C`), a dash while the sensor is unknown or unavailable, and tapping it opens that sensor's details. It applies to single devices (not groups) and is set per device in the Devices tab of the visual editor.
 
