@@ -1,7 +1,6 @@
-# Energy Hub Card
+# Multi Energy Card
 
-A Home Assistant Lovelace card that shows your whole house as a hub with every load around it, and animated pulses
-running along each wire at a speed that follows the power flowing.
+A Home Assistant Lovelace card that shows your whole house as a hub with every load around it — including hierarchical sub-meters nested under parent meters — and animated pulses running along each wire at a speed that follows the power flowing.
 
 ![Preview with solar feeding the battery](images/preview.png)
 
@@ -17,21 +16,49 @@ Without `solar_battery` the layout puts the car charger above the pylon and the 
   green to red as discharge approaches the inverter limit)
 - Optional solar panel icon: the sun, rays and panel cells light up in proportion to total output, with a cable to the house and (optionally) one straight to the battery, each with its own reading
 - Grid-fed loads such as an EV charger sit above the pylon, fed from the grid rather than the battery
-- Up to 19 loads in two rings around the house; outer connectors fork into two curves as the count grows
+- Up to 19 top-level loads in two rings around the house; outer connectors fork into two curves as the count grows
+- Nested sub-devices (sub-meters): drag and drop any device underneath another meter in the visual editor (or set `parent:` in YAML), with automatic unmeasured remainder ("Other") calculation and zero double-counting
 - Ring loads auto-hide when idle; each device keeps its colour; glow grows with power
 
 ## Install
 
 ### HACS / Home Assistant Marketplace (custom repository)
-1. Open HACS (or the Marketplace, on 2026.11+) and add `https://github.com/jontntam-creator/energy-hub-card` as a
+1. Open HACS (or the Marketplace, on 2026.11+) and add `https://github.com/hasip09/multi-energy-card` as a
    **custom repository**, category **Dashboard**. (You may need to connect a GitHub account to add custom repositories.)
-2. Install **Energy Hub Card** and reload the browser.
+2. Install **Multi Energy Card** and reload the browser.
 
 ### Manual
-Copy `energy-hub-card.js` to `/config/www/` and add a dashboard resource:
-`/local/energy-hub-card.js` (type **JavaScript module**). Add `?v=2` etc. to the URL when you update it.
+Copy `multi-energy-card.js` to `/config/www/` and add a dashboard resource:
+`/local/multi-energy-card.js` (type **JavaScript module**). Add `?v=2` etc. to the URL when you update it.
 
 See [`example-dashboard.yaml`](example-dashboard.yaml) for a fuller, commented config.
+
+## Nested sub-devices (Sub-meters)
+
+If you have a main meter that measures an area or sub-panel (for example a **Garden** meter measuring 500 W total) along with individual sub-meters underneath it (for example **Pool Pump** at 200 W and **Garden Lights** at 100 W), you can nest the sub-meters under the parent device:
+
+```yaml
+subdevice_display: always   # always (default) | inline | popup
+subdevice_other: true       # show unmeasured remainder (200 W) as "Other"
+devices:
+  - entity: sensor.garden_power
+    name: Garden
+  - entity: sensor.pool_pump_power
+    name: Pool Pump
+    parent: sensor.garden_power
+  - entity: sensor.garden_lights_power
+    name: Garden Lights
+    parent: sensor.garden_power
+```
+
+- **Visual Editor:** In the **Devices** tab, drag any device onto another device to nest it underneath (or drag to the top drop bar / click `↑` to move it back to top level). You can also choose **Parent device** inside each device's **Options**.
+- **Display modes (`subdevice_display`):**
+  - `always` *(default)*: Active sub-devices appear directly on the card as connected branches radiating from the parent meter with animated power pulses.
+  - `inline`: The parent shows a child-count badge; click it to fan out its sub-devices in place.
+  - `popup`: The parent shows a child-count badge; click it to open a pop-up listing all sub-devices (and a button to open the parent sensor's details).
+- **No double-counting:** The parent reports its own meter reading, and only top-level ring devices are subtracted from the house load when calculating `unknown`.
+- **Unmeasured remainder (`subdevice_other: true`):** Any power measured by the parent beyond its direct sub-meters (`parent - sum(children)`) is shown as a dashed **Other** sub-node while above `hide_below`.
+- Supports multi-level nesting (children under children) with automatic cycle protection.
 
 ## Grid import / export history
 
@@ -77,7 +104,7 @@ added at the bottom.
 ## Example
 
 ```yaml
-type: custom:energy-hub-card
+type: custom:multi-energy-card
 title: House Consumption
 grid: sensor.grid_power            # + import, - export (grid_invert: true to flip)
 battery_charge: sensor.battery_charge_power
@@ -127,14 +154,16 @@ devices:
 | `fuse_rating` | `100` | Incoming fuse (A); pylon turns yellow/amber/red/purple at 30/60/75/85 % |
 | `grid_bands` | | Explicit `[[amps, colour], ...]` overriding the fuse-based bands |
 | `device_glow_max` | `2000` | W at which a device's glow is strongest |
-| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, extra, enabled}`. `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `devices` | `[]` | Entity ids or `{entity, name, icon, color, source: grid, always_show, extra, parent, enabled}`. `parent` nests a sub-meter under another device's entity id; `enabled: false` keeps a device's options but leaves it off the dashboard |
+| `subdevice_display` | `always` | How nested sub-devices are displayed: `always` (connected branches on the card), `inline` (click parent to fan out in place), or `popup` (click parent to open a panel) |
+| `subdevice_other` | `true` | Show the unmeasured remainder under a parent device (`parent W - sum(direct children W)`) as a dashed "Other" sub-node while above `hide_below` |
 | `auto_discover` | `false` | Also show power-class sensors that are drawing power |
 | `unknown` | `false` | Show an "Unknown" load: the house load minus every included device (idle and hidden ones count too; grid-fed loads are not part of it). Shown while above `hide_below`. Not shown when negative |
 | `unknown_name` / `unknown_color` | translated / `#9e9e9e` | Its name and colour |
 | `exclude` | `[]` | Filter for auto discovery. In the editor, type words separated by commas ("Leave out devices with these words in their name"): any discovered sensor whose name or id contains one is left out, whatever the case. An `exclude` entry that is a full entity id (what the editor writes) matches only that sensor; any other text matches part of an entity id or name. |
 | `auto_hold` | `120` | Seconds a ring device stays visible after going idle |
 | `slot_hold_minutes` | `30` | Minutes an idle ring device keeps its position. After that its spot is released and the others close up (same order, same colours) |
-| `labels` | | Override text: `house`, `grid`, `battery`, `solar`, `to_house`, `to_battery`, `unknown`, `low_demand`. Defaults follow the Home Assistant language (en, fr, de, es, nl, it, pt; machine-written) |
+| `labels` | | Override text: `house`, `grid`, `battery`, `solar`, `to_house`, `to_battery`, `unknown`, `low_demand`. Defaults follow the Home Assistant language (en, tr, fr, de, es, nl, it, pt) |
 | `hide_below` | `5` | Ring loads only: W below which a load counts as idle (its wire stops and it auto-hides) |
 | `flow_min` | `5` | W below which the grid, battery and solar wires and readouts count as idle |
 | `grouping` | `false` | Gather loads into groups by area or label. Each group is one node showing the combined power; click it to see its members |
@@ -190,15 +219,9 @@ Loads below `hide_below` are not listed individually when a group opens (with at
 they are and their combined power. Click it to expand them the same way (a panel with a back arrow, or a second fan of nodes
 in `inline` mode); click it again to fold them away. A load moves between the tile and the list as it crosses the threshold. A group is shown while any member is active and keeps its ring position like any other load.
 
-## Thanks
+## Licence & Attribution
 
-- [@frankkopp](https://github.com/frankkopp) contributed the column order, house position and tiny battery options ([PR #2](https://github.com/jontntam-creator/energy-hub-card/pull/2)), which now work together with several batteries.
-- [@k69sknk](https://github.com/k69sknk) tested the several-batteries build on a two-battery system and shared their own implementation in [issue #4](https://github.com/jontntam-creator/energy-hub-card/issues/4). The per-battery solar input comes from their findings.
-
-Thanks to both for the contributions and the suggestions.
-
-## Licence
-MIT
+MIT License. Based on open-source work under the MIT License (`LICENSE`).
 
 ## How power is shown
 

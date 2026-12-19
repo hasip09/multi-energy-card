@@ -1,5 +1,5 @@
 # Paste into a dashboard card (Edit > Add card > Manual) or into your dashboard YAML.
-type: custom:energy-hub-card
+type: custom:multi-energy-card
 title: House Consumption
 grid: sensor.grid_power                   # + import, - export (set grid_invert: true to flip)
 battery_charge: sensor.battery_charge_power       # W into the battery
@@ -15,11 +15,21 @@ phases: 1                                 # 3 for a three-phase supply (when no 
 # grid_current: [sensor.l1_current, sensor.l2_current, sensor.l3_current]   # optional per-phase amps
 grid_voltage: 230                         # number, or a voltage sensor
 device_glow_max: 2000                     # W - ring device glow is strongest here
+subdevice_display: always                 # always | inline | popup
+subdevice_other: true                     # show unmeasured remainder under parent meters as "Other"
 devices:
   - entity: sensor.car_charger_power
     source: grid                          # fed from the grid, shown above the pylon, never hides
     name: Car Charger
     icon: mdi:car
+  - entity: sensor.garden_power           # main garden meter
+    name: Garden
+  - entity: sensor.pool_pump_power        # sub-meter nested under Garden
+    name: Pool Pump
+    parent: sensor.garden_power
+  - entity: sensor.garden_lights_power    # sub-meter nested under Garden
+    name: Garden Lights
+    parent: sensor.garden_power
   - sensor.fridge_power                   # hides itself when idle
   - sensor.washing_machine_power
   - entity: sensor.heat_pump_power
@@ -37,4 +47,4 @@ devices:
 # group_expand: popup                     # popup | inline
 # group_timeout: 20                       # seconds until an opened group closes itself (0 = never)
 # group_ungrouped: ring                   # ring | other
-# unknown: true                         # show the house load that the included devices do not account for
+# unknown: true                           # show the house load that the included devices do not account for

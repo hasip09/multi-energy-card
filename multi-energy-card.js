@@ -1,5 +1,5 @@
 /*
- * energy-hub-card
+ * multi-energy-card
  * Hub-and-spoke energy flow card. The house sits in the middle of a ring of
  * loads (with a second, outer ring when there are too many for one). Pulses
  * travel along each wire at a speed that scales with the power flowing.
@@ -13,14 +13,14 @@
  *   House hub:    fed by the grid and/or the battery.
  *   Ring:         every other load, fed from the house hub.
  *
- * Install: copy to /config/www/energy-hub-card.js
- * Settings > Dashboards > Resources > /local/energy-hub-card.js (JavaScript module)
+ * Install: copy to /config/www/multi-energy-card.js
+ * Settings > Dashboards > Resources > /local/multi-energy-card.js (JavaScript module)
  */
 
-const EHC_COLORS = { grid: '#4e8cff', battery: '#2ecc9a', charge: '#ff6b81', charge_shimmer: '#b44cff', solar: '#ffd23a' };
+const MEC_COLORS = { grid: '#4e8cff', battery: '#2ecc9a', charge: '#ff6b81', charge_shimmer: '#b44cff', solar: '#ffd23a' };
 // pylon colour by incoming current as a fraction of the main fuse rating (`fuse_rating`): blue normally, then the
 // colour of the highest band passed. With the default 100 A fuse these are 30 / 60 / 75 / 85 A.
-const EHC_GRID_BANDS = [
+const MEC_GRID_BANDS = [
   [0.85, '#b45fe0'], // purple
   [0.75, '#ff2a2a'], // red
   [0.6, '#ffaa00'], // amber
@@ -28,7 +28,7 @@ const EHC_GRID_BANDS = [
 ];
 
 // battery fill colour by state of charge: blended smoothly between these points (100 % at the top, red at 10 % and below)
-const EHC_FILL_STOPS = [
+const MEC_FILL_STOPS = [
   [100, '#00bb44'], // rich green
   [75, '#aaee00'], // yellow-green
   [55, '#ffdd00'], // yellow
@@ -36,20 +36,20 @@ const EHC_FILL_STOPS = [
   [25, '#ff6600'], // orange
   [10, '#ff0000'], // pure red (10 % down to 0 %)
 ];
-const EHC_PALETTE = ['#e86bbd', '#c9d046', '#b45fe0', '#35c0b3', '#ff8a65', '#7fb4ff', '#a5d6a7', '#ffd54f', '#e57373', '#4fc3f7', '#aed581', '#ba68c8'];
+const MEC_PALETTE = ['#e86bbd', '#c9d046', '#b45fe0', '#35c0b3', '#ff8a65', '#7fb4ff', '#a5d6a7', '#ffd54f', '#e57373', '#4fc3f7', '#aed581', '#ba68c8'];
 const SVGNS = 'http://www.w3.org/2000/svg';
 
-const ehcUnitMul = (hass, id) => {
+const mecUnitMul = (hass, id) => {
   const u = String((hass.states[id] && hass.states[id].attributes.unit_of_measurement) || '').toLowerCase();
   return u === 'kw' ? 1000 : u === 'mw' ? 1e6 : 1;
 };
 // a round step (1, 2 or 5 x 10^n) for axis ticks
-const ehcNice = (raw) => {
+const mecNice = (raw) => {
   const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
   const f = raw / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
 };
-const ehcWatts = (hass, id) => {
+const mecWatts = (hass, id) => {
   const s = id && hass.states[id];
   if (!s) return null;
   const v = parseFloat(s.state);
@@ -61,17 +61,17 @@ const ehcWatts = (hass, id) => {
 };
 
 // "Fridge Power" -> "Fridge" (only applied to names taken from the entity, never to a `name:` you set)
-const ehcCleanName = (n) => {
+const mecCleanName = (n) => {
   if (!n) return n;
   const t = n.replace(/[\s_:-]*\bpower\b\s*$/i, '').trim();
   return t || n;
 };
 
-const ehcPretty = (id) => String(id).replace(/[_-]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()); // living_room -> Living Room
+const mecPretty = (id) => String(id).replace(/[_-]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()); // living_room -> Living Room
 
 // names of two or more words go over two lines, split as evenly as possible ("Garage booster" -> "Garage / booster").
 // With maxLines 3, a long 3+ word name may use a third line rather than shrink to unreadable text.
-const ehcSplitLabel = (n, maxLines = 2) => {
+const mecSplitLabel = (n, maxLines = 2) => {
   const w = String(n).trim().split(/\s+/);
   if (w.length < 2) return w.join(' ');
   const best = (k) => {
@@ -94,9 +94,9 @@ const ehcSplitLabel = (n, maxLines = 2) => {
   return r.lines.join('\n');
 };
 
-const ehcFmt = (w, d = 1) => (Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(d) + ' kW' : Math.round(Math.abs(w)) + ' W');
+const mecFmt = (w, d = 1) => (Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(d) + ' kW' : Math.round(Math.abs(w)) + ' W');
 
-const ehcBatteryIcon = (soc, charging) => {
+const mecBatteryIcon = (soc, charging) => {
   if (isNaN(soc)) return charging ? 'mdi:battery-charging' : 'mdi:battery';
   const n = Math.round(soc / 10) * 10;
   if (n <= 0) return charging ? 'mdi:battery-charging-outline' : 'mdi:battery-outline';
@@ -104,11 +104,11 @@ const ehcBatteryIcon = (soc, charging) => {
   return `mdi:battery${charging ? '-charging' : ''}-${n}`;
 };
 
-const ehcRgba = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
-const ehcTint = (hex, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) + (255 - parseInt(hex.slice(i, i + 2), 16)) * t).toString(16).padStart(2, '0')).join('');
-const ehcHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const ehcFillColor = (soc) => {
-  const st = EHC_FILL_STOPS;
+const mecRgba = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')';
+const mecTint = (hex, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) + (255 - parseInt(hex.slice(i, i + 2), 16)) * t).toString(16).padStart(2, '0')).join('');
+const mecHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mecFillColor = (soc) => {
+  const st = MEC_FILL_STOPS;
   if (isNaN(soc)) return st[0][1];
   if (soc >= st[0][0]) return st[0][1];
   const last = st[st.length - 1];
@@ -118,15 +118,15 @@ const ehcFillColor = (soc) => {
     const [loP, loC] = st[i + 1];
     if (soc <= hiP && soc >= loP) {
       const t = (soc - loP) / (hiP - loP);
-      const a = ehcHex(loC);
-      const b = ehcHex(hiC);
+      const a = mecHex(loC);
+      const b = mecHex(hiC);
       return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',') + ')';
     }
   }
   return last[1];
 };
 
-const ehcColorAt = (mix, f) => {
+const mecColorAt = (mix, f) => {
   let acc = 0;
   for (const [frac, color] of mix) {
     acc += frac;
@@ -137,16 +137,16 @@ const ehcColorAt = (mix, f) => {
 
 // solar panel, 80 x 64 viewBox, drawn like the pylon. `f` (0..1) is the share of the array's maximum output:
 // the sun grows, its rays lengthen and brighten, light beams appear and the cells fill with colour from the sun's corner
-const ehcMixHex = (c1, c2, t) => {
+const mecMixHex = (c1, c2, t) => {
   const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
   const a = p(c1);
   const b = p(c2);
   return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
 };
-const ehcSolarSvg = (f, uid, sun) => {
+const mecSolarSvg = (f, uid, sun) => {
   const lerp = (a, b, t) => a + (b - a) * t;
   const on = f > 0.005;
-  const col = on ? ehcMixHex(ehcMixHex(sun, '#000000', 0.2), sun, Math.min(1, f * 1.4)) : '#5f6b7a';
+  const col = on ? mecMixHex(mecMixHex(sun, '#000000', 0.2), sun, Math.min(1, f * 1.4)) : '#5f6b7a';
   const BL = [8, 52], BR = [60, 52], TR = [74, 26], TL = [22, 26];
   const pt = (u, v) => {
     const bx = lerp(BL[0], BR[0], u), by = lerp(BL[1], BR[1], u);
@@ -176,8 +176,8 @@ const ehcSolarSvg = (f, uid, sun) => {
   return (
     `<svg viewBox="0 0 80 64" width="100%" height="100%" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"` +
     (on ? ` style="filter:drop-shadow(0 0 ${(3 + 9 * f).toFixed(1)}px ${col})"` : '') +
-    `><defs><radialGradient id="ehcsg${uid}"><stop offset="0" stop-color="${sun}" stop-opacity=".9"/><stop offset="1" stop-color="${sun}" stop-opacity="0"/></radialGradient></defs>` +
-    (on ? `<circle cx="${sx}" cy="${sy}" r="${(rad + 9 + 8 * f).toFixed(1)}" fill="url(#ehcsg${uid})" stroke="none" opacity="${(0.25 + 0.6 * f).toFixed(2)}"/>` : '') +
+    `><defs><radialGradient id="mecsg${uid}"><stop offset="0" stop-color="${sun}" stop-opacity=".9"/><stop offset="1" stop-color="${sun}" stop-opacity="0"/></radialGradient></defs>` +
+    (on ? `<circle cx="${sx}" cy="${sy}" r="${(rad + 9 + 8 * f).toFixed(1)}" fill="url(#mecsg${uid})" stroke="none" opacity="${(0.25 + 0.6 * f).toFixed(2)}"/>` : '') +
     `<circle cx="${sx}" cy="${sy}" r="${rad.toFixed(1)}" fill="${on ? sun : 'none'}" fill-opacity="${(0.3 + 0.7 * f).toFixed(2)}" stroke="${sc}"/>` +
     `<path d="${rays}" stroke="${sc}" stroke-opacity="${on ? (0.35 + 0.65 * f).toFixed(2) : 0.35}" stroke-width="1.6"/>` +
     (on ? `<path d="${beams}" stroke="${sun}" stroke-width="1" stroke-dasharray="2 3" stroke-opacity="${(f * 0.9).toFixed(2)}"/>` : '') +
@@ -188,7 +188,7 @@ const ehcSolarSvg = (f, uid, sun) => {
 };
 
 // transmission pylon, 80 x 64 viewBox; the wide lower cross-arm sits at y=32 where the grid wire leaves
-const ehcPylonSvg = () => {
+const mecPylonSvg = () => {
   const Lx = (y) => 38 - 0.25 * (y - 6);
   const Rx = (y) => 80 - Lx(y);
   const ys = [6, 18, 32, 46, 62];
@@ -205,11 +205,11 @@ const ehcPylonSvg = () => {
 };
 
 // direct solar -> battery sensors: battery 1's `solar_battery` plus one optional `solar_battery` on each of `batteries:` 2 and 3
-const ehcSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
-const c0 = (c) => [c.battery_scale, !!c.solar, ehcSbList(c).length, String(c.column_order || ''), c.house_position].join(','); // config that changes the geometry
+const mecSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
+const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
 // Left column order, top to bottom. `column_order` takes a list or a comma-separated string of solar, battery, grid;
 // parts that are not configured are skipped and missing ones are appended in the default order.
-const ehcColumnOrder = (c, hasSolar, hasBat, hasSB) => {
+const mecColumnOrder = (c, hasSolar, hasBat, hasSB) => {
   const def = hasSB ? ['solar', 'battery', 'grid'] : ['solar', 'grid', 'battery'];
   const want = Array.isArray(c.column_order) ? c.column_order : String(c.column_order || '').split(',');
   const ok = (k) => k === 'grid' || (k === 'solar' && hasSolar) || (k === 'battery' && hasBat);
@@ -220,7 +220,7 @@ const ehcColumnOrder = (c, hasSolar, hasBat, hasSB) => {
   return out;
 };
 // Built-in label translations, picked from the Home Assistant language (machine-written: override any of them with `labels:`)
-const EHC_I18N = {
+const MEC_I18N = {
   en: { hist_title: 'Grid import / export', imported: 'Imported', exported: 'Exported', hist_start: 'Start', hist_end: 'End', close: 'Close', hist_24h: 'Last 24 h', hist_7d: 'Last 7 days', hist_today: 'Today', sensor_details: 'Sensor details', loading: 'Loading…', no_data: 'No history was found for this range', bad_range: 'The end must be after the start', house: 'House', grid: 'Grid', battery: 'Battery', solar: 'Solar', to_house: 'to house', to_battery: 'to battery', other: 'Other', unknown: 'Unknown', low_demand: 'Low demand' },
   fr: { house: 'Maison', grid: 'Réseau', battery: 'Batterie', solar: 'Solaire', to_house: 'vers maison', to_battery: 'vers batterie', other: 'Autres', unknown: 'Inconnu', low_demand: 'Faible conso' },
   de: { house: 'Haus', grid: 'Netz', battery: 'Batterie', solar: 'Solar', to_house: 'zum Haus', to_battery: 'zur Batterie', other: 'Sonstige', unknown: 'Unbekannt', low_demand: 'Geringer Bedarf' },
@@ -228,9 +228,10 @@ const EHC_I18N = {
   nl: { house: 'Huis', grid: 'Net', battery: 'Batterij', solar: 'Zon', to_house: 'naar huis', to_battery: 'naar batterij', other: 'Overig', unknown: 'Onbekend', low_demand: 'Laag verbruik' },
   it: { house: 'Casa', grid: 'Rete', battery: 'Batteria', solar: 'Solare', to_house: 'alla casa', to_battery: 'alla batteria', other: 'Altro', unknown: 'Sconosciuto', low_demand: 'Bassa richiesta' },
   pt: { house: 'Casa', grid: 'Rede', battery: 'Bateria', solar: 'Solar', to_house: 'para a casa', to_battery: 'para a bateria', other: 'Outros', unknown: 'Desconhecido', low_demand: 'Baixa procura' },
+  tr: { hist_title: 'Şebeke alış / veriş', imported: 'Alınan', exported: 'Verilen', hist_start: 'Başlangıç', hist_end: 'Bitiş', close: 'Kapat', hist_24h: 'Son 24 sa', hist_7d: 'Son 7 gün', hist_today: 'Bugün', sensor_details: 'Sensör detayları', loading: 'Yükleniyor…', no_data: 'Bu aralıkta kayıt bulunamadı', bad_range: 'Bitiş, başlangıçtan sonra olmalıdır', house: 'Ev', grid: 'Şebeke', battery: 'Batarya', solar: 'Güneş', to_house: 'eve', to_battery: 'bataryaya', other: 'Diğer', unknown: 'Bilinmeyen', low_demand: 'Düşük tüketim' },
 };
-const EHC_RING_MAX = 19; // 7 inner + 12 outer positions
-const EHC_BATTERY_SIZES = { tiny: [40, 64], small: [76, 125], medium: [94, 154], large: [112, 184] }; // px at full scale
+const MEC_RING_MAX = 19; // 7 inner + 12 outer positions
+const MEC_BATTERY_SIZES = { tiny: [40, 64], small: [76, 125], medium: [94, 154], large: [112, 184] }; // px at full scale
 // `tiny` is about the size of the pylon and the solar panel; its readings sit underneath like theirs
 
 
@@ -238,7 +239,7 @@ const EHC_BATTERY_SIZES = { tiny: [40, 64], small: [76, 125], medium: [94, 154],
 // Grid history pop-up: pick a start and end, see the grid power over that time and the energy imported and exported.
 // Short ranges use the recorder history of the grid sensor (every change); ranges over a week use the long-term hourly
 // statistics. The totals are the power integrated over time (each reading held until the next one).
-class EhcGridHistory {
+class MecGridHistory {
   constructor(card) {
     this.card = card;
     this._tok = 0;
@@ -437,7 +438,7 @@ class EhcGridHistory {
     const h = this.card._hass;
     const c = this.card._c;
     const id = c.grid;
-    const mul = ehcUnitMul(h, id) * (c.grid_invert ? -1 : 1);
+    const mul = mecUnitMul(h, id) * (c.grid_invert ? -1 : 1);
     const num = (v) => {
       const x = parseFloat(v);
       return isNaN(x) ? null : x * mul;
@@ -493,7 +494,7 @@ class EhcGridHistory {
     const vals = bw.filter((v) => v != null);
     let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
     if (hi - lo < 100) hi = lo + 100;
-    const step = ehcNice((hi - lo) / 4);
+    const step = mecNice((hi - lo) / 4);
     lo = Math.floor(lo / step) * step;
     hi = Math.ceil(hi / step) * step;
     const X = (b) => pl + ((b + 0.5) / N) * pw;
@@ -551,7 +552,7 @@ class EhcGridHistory {
   }
 }
 
-class EnergyHubCard extends HTMLElement {
+class MultiEnergyCard extends HTMLElement {
   constructor() {
     super();
     this._sticky = new Map();
@@ -563,8 +564,11 @@ class EnergyHubCard extends HTMLElement {
     this._nodes = new Map();
     this._grp = new Map(); // group id -> member entity ids
     this._grpDev = new Map(); // group id -> its current device object
+    this._subDev = new Map(); // parent entity id -> resolved parent device object (with children)
+    this._directChildren = new Map(); // parent entity id -> direct real child entity ids
     this._always = new Set();
-    this._open = null; // id of the group whose members are showing
+    this._open = null; // id of the group or parent device whose members are showing
+    this._openStack = []; // navigation stack for multi-level nested devices
     this._xKeys = [];
     this._tickBound = this._tick.bind(this);
     this._key = '';
@@ -584,6 +588,8 @@ class EnergyHubCard extends HTMLElement {
       grid_history: true, // clicking the pylon opens the import / export history; false opens the sensor's details instead
       battery_invert: false, // only used with the single signed `battery` fallback sensor
       devices: [],
+      subdevice_display: 'always', // always | inline | popup
+      subdevice_other: true, // true: show unmeasured remainder (parent W - direct children W) as "Other"
       grouping: false, // true: gather loads into groups (by area or label); click a group to see its members
       group_by: 'area', // area | label
       group_labels: [], // group_by label: only use these labels (ids or names); empty = any label
@@ -611,7 +617,7 @@ class EnergyHubCard extends HTMLElement {
       solar_max_power: 6000, // W: total array capacity; the solar icon is fully lit when solar + solar_battery reach this
       grid_voltage: 230, // V (a number, or a voltage sensor): amps are worked out from the grid power unless `grid_current` is set
       ...config,
-      colors: { ...EHC_COLORS, ...(config.colors || {}) },
+      colors: { ...MEC_COLORS, ...(config.colors || {}) },
     };
     this._key = '';
     this._slots = [];
@@ -637,19 +643,19 @@ class EnergyHubCard extends HTMLElement {
 
   // readings: watts below 1 kW, otherwise kW with `kw_decimals` (1 or 2) decimal places
   _fmt(w) {
-    return ehcFmt(w, Number(this._c.kw_decimals) === 2 ? 2 : 1);
+    return mecFmt(w, Number(this._c.kw_decimals) === 2 ? 2 : 1);
   }
 
   _t(key) {
     const h = this._hass || {};
     const lang = String((h.locale && h.locale.language) || h.language || 'en').toLowerCase();
-    const tr = EHC_I18N[lang] || EHC_I18N[lang.split('-')[0]] || EHC_I18N.en;
+    const tr = MEC_I18N[lang] || MEC_I18N[lang.split('-')[0]] || MEC_I18N.en;
     const o = this._c && this._c.labels;
-    return (o && o[key]) || tr[key] || EHC_I18N.en[key];
+    return (o && o[key]) || tr[key] || MEC_I18N.en[key];
   }
 
   static getConfigElement() {
-    return document.createElement('energy-hub-card-editor');
+    return document.createElement('multi-energy-card-editor');
   }
 
   static getStubConfig() {
@@ -744,11 +750,11 @@ class EnergyHubCard extends HTMLElement {
           .batt .sheen{position:absolute;left:0;right:0;bottom:0;height:100%;opacity:0;transform:translateY(100%);
                        background:linear-gradient(to top,var(--sh0,rgba(180,76,255,0)),var(--shc,rgba(180,76,255,.8)) 50%,var(--sh0,rgba(180,76,255,0)))}
           .batt .sheen.b{background:linear-gradient(to top,var(--sh0,rgba(230,190,255,0)) 22%,var(--shc2,rgba(230,190,255,.55)) 40%,var(--sh0,rgba(230,190,255,0)) 58%)}
-          .batt.charging .sheen{opacity:1;animation:ehc-rise var(--cd) linear infinite}
+          .batt.charging .sheen{opacity:1;animation:mec-rise var(--cd) linear infinite}
           .batt.charging .sheen.b{animation-duration:calc(var(--cd) * 1.6);animation-delay:calc(var(--cd) * -.7)}
           .batt .bolt{position:absolute;left:50%;top:13%;width:calc(var(--fsz,12.5px) * 2.3 * var(--bsc,1));height:auto;fill:#fff;
                       opacity:0;transform:translateX(-50%);filter:drop-shadow(0 0 3px rgba(0,0,0,.55))}
-          .batt.charging .bolt{opacity:1;animation:ehc-pulse 1.1s ease-in-out infinite}
+          .batt.charging .bolt{opacity:1;animation:mec-pulse 1.1s ease-in-out infinite}
           .batt .txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
                      gap:2px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7),0 0 2px rgba(0,0,0,.45);pointer-events:none;padding-top:6%}
           .batt.lowh .bolt{display:none}
@@ -762,6 +768,8 @@ class EnergyHubCard extends HTMLElement {
           .batt.cap .kw{font-size:var(--fsz,12.5px);font-weight:600}
           .batt.cap .pct{font-size:calc(var(--fsz,12.5px) - 2px);font-weight:400;color:var(--secondary-text-color)}
           .node.grp{border-style:double;border-width:calc(4px * var(--k,1))}
+          .node.sub{border-width:calc(2.5px * var(--k,1))}
+          .node.subother{border-style:dashed;cursor:default}
           .x2{position:absolute;border-radius:50%;box-sizing:border-box;border:calc(2px * var(--k,1)) solid var(--c,var(--bc,#888));background:var(--card-background-color,#1c1c1c);color:var(--primary-text-color);
                     display:flex;align-items:center;justify-content:center;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;z-index:2}
           .node .bdg{position:absolute;right:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
@@ -769,9 +777,9 @@ class EnergyHubCard extends HTMLElement {
                      text-shadow:0 1px 2px rgba(0,0,0,.5);pointer-events:none}
           .node.xn,.node.grp.open{z-index:6}
           .scrim{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.4);border-radius:12px;display:flex;align-items:center;justify-content:center;
-                 animation:ehc-fade .18s ease-out}
+                 animation:mec-fade .18s ease-out}
           .scrim .bar{position:absolute;left:0;top:0;height:3px;width:100%;background:var(--c);transform-origin:left;border-radius:2px;
-                      animation:ehc-bar var(--dur,20s) linear forwards}
+                      animation:mec-bar var(--dur,20s) linear forwards}
           .scrim.hold .bar{display:none}
           .scrim > svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
           .pop{position:relative;z-index:1;box-sizing:border-box;width:min(92%,440px);max-height:92%;overflow:auto;padding:10px 12px 12px;
@@ -785,17 +793,23 @@ class EnergyHubCard extends HTMLElement {
           .pop .pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px}
           .pn{box-sizing:border-box;width:76px;height:76px;justify-self:center;border-radius:50%;border:3px solid var(--c);display:flex;flex-direction:column;
               align-items:center;justify-content:center;text-align:center;cursor:pointer;line-height:1.15;transition:opacity .5s,box-shadow .5s}
-          .pn.lw{border-style:dashed}
+          .pn.lw,.pn.subother{border-style:dashed}
+          .pn.subother{cursor:default}
+          .pn.hasch{border-style:double;border-width:4px;position:relative}
+          .pn .pbdg{position:absolute;right:-5px;top:-5px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;
+                    background:var(--c);color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;
+                    text-shadow:0 1px 2px rgba(0,0,0,.5);pointer-events:none}
+          .pop .pi{font:inherit;line-height:1;cursor:pointer;border:1px solid var(--divider-color,#555);background:transparent;color:var(--primary-text-color);border-radius:12px;height:26px;padding:0 8px;font-size:.8em}
           .pop .pb{font:inherit;line-height:1;cursor:pointer;border:1px solid var(--divider-color,#555);background:transparent;color:var(--primary-text-color);border-radius:50%;width:26px;height:26px;padding:0}
           .pn.idle{opacity:.5}
           .pn.on{box-shadow:0 0 var(--ng,14px) var(--ngs,-2px) var(--c)}
           .pn .val{font-size:12.5px;font-weight:600;color:var(--primary-text-color);white-space:nowrap}
           .pn .nm{font-size:9.5px;color:var(--secondary-text-color);max-width:62px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
-          @keyframes ehc-fade{from{opacity:0}to{opacity:1}}
-          @keyframes ehc-bar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+          @keyframes mec-fade{from{opacity:0}to{opacity:1}}
+          @keyframes mec-bar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
           .stage.nofx .node,.stage.nofx .node *,.stage.nofx .batt,.stage.nofx .batt *{transition:none!important}
-          @keyframes ehc-rise{from{transform:translateY(100%)}to{transform:translateY(-100%)}}
-          @keyframes ehc-pulse{0%,100%{opacity:.5;transform:translateX(-50%) scale(.92)}50%{opacity:1;transform:translateX(-50%) scale(1.05)}}
+          @keyframes mec-rise{from{transform:translateY(100%)}to{transform:translateY(-100%)}}
+          @keyframes mec-pulse{0%,100%{opacity:.5;transform:translateX(-50%) scale(.92)}50%{opacity:1;transform:translateX(-50%) scale(1.05)}}
           @media (prefers-reduced-motion:reduce){.batt.charging .sheen,.batt.charging .bolt{animation:none}}
           .w{transition:stroke .5s,opacity .5s}
         </style>
@@ -851,12 +865,12 @@ class EnergyHubCard extends HTMLElement {
   _collectDevices(h) {
     const c = this._c;
     const thr = c.hide_below;
-    const known = new Set([c.grid, c.solar, c.house_extra, c.grid_extra, c.solar_extra, c.battery_extra, ...(Array.isArray(c.batteries) ? c.batteries.map((b) => b && b.extra) : []), ...ehcSbList(c), c.battery, c.battery_charge, c.battery_discharge, c.battery_soc].filter(Boolean));
+    const known = new Set([c.grid, c.solar, c.house_extra, c.grid_extra, c.solar_extra, c.battery_extra, ...(Array.isArray(c.batteries) ? c.batteries.map((b) => b && b.extra) : []), ...mecSbList(c), c.battery, c.battery_charge, c.battery_discharge, c.battery_soc].filter(Boolean));
     this._batts().forEach((b) => [b.charge, b.discharge, b.soc].forEach((x) => x && known.add(x)));
     const now = Date.now();
     // a ring device stays visible while it is drawing power, and for `auto_hold` seconds afterwards
     const recent = (id) => {
-      const w = ehcWatts(h, id);
+      const w = mecWatts(h, id);
       if (w !== null && w >= thr) this._sticky.set(id, now);
       const seen = this._sticky.get(id);
       return !!seen && now - seen < c.auto_hold * 1000;
@@ -881,19 +895,71 @@ class EnergyHubCard extends HTMLElement {
         if (ex.some((x) => (h.states[x] ? x === id : id.toLowerCase().includes(x) || fn.includes(x)))) continue; // a full entity id matches only itself
         found.push({ id, vis: recent(id) });
       }
-      found.sort((a, b) => (ehcWatts(h, b.id) || 0) - (ehcWatts(h, a.id) || 0) || (a.id < b.id ? -1 : 1)); // largest first
+      found.sort((a, b) => (mecWatts(h, b.id) || 0) - (mecWatts(h, a.id) || 0) || (a.id < b.id ? -1 : 1)); // largest first
       // without grouping only the active ones matter; with it the idle ones are kept so a group can list all its members
       found.forEach((f) => cands.push({ d: { entity: f.id }, vis: f.vis, auto: true }));
     }
     const keep = (x) => x.vis; // only what is on show right now
+    // Build parent-child hierarchy (with cycle protection) so nested sub-devices attach under their parent
+    // and are not double-counted in the house "Unknown" load or duplicated on the main ring.
+    const candById = new Map();
+    cands.forEach((x) => {
+      if (!candById.has(x.d.entity)) candById.set(x.d.entity, x);
+    });
+    const validParent = (id) => {
+      const x = candById.get(id);
+      const p = x && x.d.parent;
+      if (!p || p === id || !candById.has(p)) return null;
+      const seen = new Set([id]);
+      let cur = p;
+      while (cur) {
+        if (seen.has(cur)) return null;
+        seen.add(cur);
+        const nx = candById.get(cur);
+        cur = nx && nx.d.parent && candById.has(nx.d.parent) ? nx.d.parent : null;
+      }
+      return p;
+    };
+    const childrenOf = new Map();
+    const topCands = [];
+    this._directChildren = new Map();
+    cands.forEach((x) => {
+      const p = validParent(x.d.entity);
+      if (p) {
+        if (!childrenOf.has(p)) childrenOf.set(p, []);
+        childrenOf.get(p).push(x);
+      } else {
+        topCands.push(x);
+      }
+    });
+    childrenOf.forEach((arr, pid) => {
+      this._directChildren.set(pid, arr.map((x) => x.d.entity));
+    });
+    // Propagate visibility and always_show upward so an active sub-device keeps its parent chain visible
+    const propagate = (cand) => {
+      const kids = childrenOf.get(cand.d.entity) || [];
+      let anyVis = cand.vis;
+      let anyAlways = !!cand.d.always_show;
+      kids.forEach((ch) => {
+        const r = propagate(ch);
+        if (r.vis) anyVis = true;
+        if (r.always) anyAlways = true;
+      });
+      cand.vis = anyVis;
+      if (anyAlways) cand.d.always_show = true;
+      return { vis: anyVis, always: anyAlways };
+    };
+    topCands.forEach(propagate);
+
     let list;
     this._grp = new Map();
     this._always = new Set();
-    this._allIds = new Set(cands.filter((x) => x.d.source !== 'grid').map((x) => x.d.entity)); // every included ring load, shown or not
+    // Only top-level ring devices count toward known house load (sub-devices are already inside their parent's meter)
+    this._allIds = new Set(topCands.filter((x) => x.d.source !== 'grid').map((x) => x.d.entity));
     if (c.grouping) {
-      list = this._group(h, cands, keep);
+      list = this._group(h, topCands, keep);
     } else {
-      list = cands.filter(keep).map((x) => x.d);
+      list = topCands.filter(keep).map((x) => x.d);
     }
     // "Unknown": the part of the house load that the included devices do not account for (worked out in _apply)
     if (c.unknown) {
@@ -912,31 +978,103 @@ class EnergyHubCard extends HTMLElement {
       if (!this._colIdx.has(id)) this._colIdx.set(id, i);
     });
     let nxt = Math.max(-1, ...this._colIdx.values()) + 1;
+    const ensureColor = (id) => {
+      if (!this._colIdx.has(id)) this._colIdx.set(id, nxt++);
+    };
     list.forEach((d) => {
-      if (d.isUnknown) return;
-      if (!this._colIdx.has(d.entity)) this._colIdx.set(d.entity, nxt++);
+      if (!d.isUnknown) ensureColor(d.entity);
     });
+    this._subDev = new Map();
+    const buildSubTree = (entityId) => {
+      const kids = childrenOf.get(entityId) || [];
+      if (!kids.length) return [];
+      const outKids = kids.map((ch) => {
+        const cd = ch.d;
+        const st = h.states[cd.entity];
+        ensureColor(cd.entity);
+        const color = cd.color || MEC_PALETTE[this._colIdx.get(cd.entity) % MEC_PALETTE.length];
+        const subKids = buildSubTree(cd.entity);
+        const realCount = subKids.filter((k) => !k.isSubOther).length;
+        const obj = {
+          entity: cd.entity,
+          name: cd.name || mecCleanName(st?.attributes.friendly_name) || cd.entity,
+          icon: cd.icon || st?.attributes.icon || 'mdi:flash',
+          color,
+          extra: cd.extra || undefined,
+          always_show: !!cd.always_show,
+          vis: ch.vis,
+          parent: entityId,
+          children: subKids,
+          hasChildren: realCount > 0,
+          realChildCount: realCount,
+          members: subKids,
+        };
+        if (obj.hasChildren) this._subDev.set(obj.entity, obj);
+        return obj;
+      });
+      if (c.subdevice_other !== false) {
+        const remW = this._subOtherW(h, entityId);
+        const otherId = 'subother:' + entityId;
+        if (remW >= thr) this._sticky.set(otherId, now);
+        const seen = this._sticky.get(otherId);
+        const otherVis = !!(seen && now - seen < c.auto_hold * 1000);
+        outKids.push({
+          entity: otherId,
+          name: this._t('other'),
+          icon: 'mdi:dots-horizontal-circle',
+          color: c.unknown_color || '#9e9e9e',
+          isSubOther: true,
+          parent: entityId,
+          vis: otherVis,
+          children: [],
+          hasChildren: false,
+          realChildCount: 0,
+          members: [],
+        });
+      }
+      return outKids;
+    };
     const out = list.map((d) => {
       const st = h.states[d.entity];
-      const color = d.color || EHC_PALETTE[this._colIdx.get(d.entity) % EHC_PALETTE.length];
+      const color = d.color || MEC_PALETTE[this._colIdx.get(d.entity) % MEC_PALETTE.length];
       if (d.isGroup) {
         return {
           entity: d.entity, name: d.name, icon: d.icon, color, pin: false, isGroup: true, overflow: !!d.overflow,
-          members: d.members.map((m) => ({
-            entity: m.entity,
-            name: m.name || ehcCleanName(h.states[m.entity]?.attributes.friendly_name) || m.entity,
-          })),
+          members: d.members.map((m) => {
+            const subKids = buildSubTree(m.entity);
+            const realCount = subKids.filter((k) => !k.isSubOther).length;
+            const mObj = {
+              entity: m.entity,
+              name: m.name || mecCleanName(h.states[m.entity]?.attributes.friendly_name) || m.entity,
+              icon: m.icon || h.states[m.entity]?.attributes.icon || 'mdi:flash',
+              color: m.color || MEC_PALETTE[(this._colIdx.get(m.entity) || 0) % MEC_PALETTE.length],
+              children: subKids,
+              hasChildren: realCount > 0,
+              realChildCount: realCount,
+              members: subKids,
+            };
+            if (mObj.hasChildren) this._subDev.set(mObj.entity, mObj);
+            return mObj;
+          }),
         };
       }
-      return {
+      const subKids = d.isUnknown ? [] : buildSubTree(d.entity);
+      const realCount = subKids.filter((k) => !k.isSubOther).length;
+      const obj = {
         entity: d.entity,
-        name: d.name || ehcCleanName(st?.attributes.friendly_name) || d.entity,
+        name: d.name || mecCleanName(st?.attributes.friendly_name) || d.entity,
         icon: d.icon || st?.attributes.icon || 'mdi:flash',
         color,
         pin: d.source === 'grid',
         extra: d.extra || undefined, // optional second reading shown in a small circle on the node
         isUnknown: !!d.isUnknown,
+        children: subKids,
+        hasChildren: realCount > 0,
+        realChildCount: realCount,
+        members: subKids,
       };
+      if (obj.hasChildren) this._subDev.set(obj.entity, obj);
+      return obj;
     });
     this._grpDev = new Map(out.filter((d) => d.isGroup).map((d) => [d.entity, d]));
     return out;
@@ -944,7 +1082,7 @@ class EnergyHubCard extends HTMLElement {
 
   // Which group (if any) a load belongs to: its area (the entity's own, else its device's) or one of its labels.
   _groupOf(h, id) {
-    return ehcGroupOf(h, id, this._c);
+    return mecGroupOf(h, id, this._c);
   }
 
   // Turns the candidate loads into what goes on the ring: group nodes plus the loads left over.
@@ -975,7 +1113,7 @@ class EnergyHubCard extends HTMLElement {
     }
     const out = solo.filter(keep).map((x) => x.d);
     buckets.forEach((b) => {
-      b.items.sort((x, y) => (ehcWatts(h, y.d.entity) || 0) - (ehcWatts(h, x.d.entity) || 0));
+      b.items.sort((x, y) => (mecWatts(h, y.d.entity) || 0) - (mecWatts(h, x.d.entity) || 0));
       this._grp.set(b.key, b.items.map((x) => x.d.entity));
       if (b.items.some((x) => x.d.always_show)) this._always.add(b.key);
       if (b.items.some((x) => x.vis)) out.push({ entity: b.key, isGroup: true, name: b.name, icon: b.icon, members: b.items.map((x) => x.d) });
@@ -990,10 +1128,10 @@ class EnergyHubCard extends HTMLElement {
     const ids = ring.map((d) => d.entity);
     this._trackAvg(h, ids);
     this._demoted = new Set();
-    if (ring.length <= EHC_RING_MAX) return list;
+    if (ring.length <= MEC_RING_MAX) return list;
     const shownNow = new Set(this._slots.filter(Boolean).map((s) => s.id));
     const fixed = (d) => d.isUnknown || d.always_show || (d.isGroup && this._always.has(d.entity));
-    const room = EHC_RING_MAX - 1 - ring.filter(fixed).length; // one node is kept for the "Other" group
+    const room = MEC_RING_MAX - 1 - ring.filter(fixed).length; // one node is kept for the "Other" group
     // a load that is on show now is only replaced by one clearly busier (same margin as when a full ring takes a newcomer)
     const rank = (d) => (this._avg.get(d.entity) || 0) * (shownNow.has(d.entity) ? 1.3 : 1) + (shownNow.has(d.entity) ? 10 : 0);
     const movable = ring.filter((d) => !fixed(d)).sort((a, b) => rank(b) - rank(a));
@@ -1022,11 +1160,27 @@ class EnergyHubCard extends HTMLElement {
     });
   }
 
-  // power of a ring entry: a group is the sum of its members
+  // Unmeasured remainder under a parent device: parent W minus sum of all its direct real children
+  _subOtherW(h, parentId) {
+    const pw = Math.max(0, mecWatts(h, parentId) || 0);
+    const kids = (this._directChildren && this._directChildren.get(parentId)) || [];
+    const sum = kids.reduce((a, id) => a + Math.max(0, mecWatts(h, id) || 0), 0);
+    return Math.max(0, pw - sum);
+  }
+
+  // power of a ring entry: a group is the sum of its members; a parent device reports its own meter
   _w(h, id) {
     if (id === 'unknown:house') return this._unkW || 0;
+    if (typeof id === 'string' && id.startsWith('subother:')) return this._subOtherW(h, id.slice(9));
     const m = this._grp.get(id);
-    return m ? m.reduce((a, e) => a + Math.max(0, ehcWatts(h, e) || 0), 0) : ehcWatts(h, id);
+    return m ? m.reduce((a, e) => a + Math.max(0, mecWatts(h, e) || 0), 0) : mecWatts(h, id);
+  }
+
+  _subTreeKey(d) {
+    if (!d || !d.hasChildren) return '';
+    if ((this._c.subdevice_display || 'always') !== 'always') return '#' + d.realChildCount;
+    const vis = (d.children || []).filter((k) => k.vis || k.always_show);
+    return '(' + vis.map((k) => k.entity + this._subTreeKey(k)).join(',') + ')';
   }
 
   // ------------------------------------------------------------- update
@@ -1039,8 +1193,8 @@ class EnergyHubCard extends HTMLElement {
     const W = Math.max(240, this._stage.clientWidth || 360);
     const key = [
       Math.round(W / 8), this._batts().length, c0(this._c),
-      devs.filter((d) => d.pin).map((d) => d.entity + '*').join(','),
-      slots.map((d) => (d ? d.entity : '_')).join(','),
+      devs.filter((d) => d.pin).map((d) => d.entity + '*' + this._subTreeKey(d)).join(','),
+      slots.map((d) => (d ? d.entity + this._subTreeKey(d) : '_')).join(','),
     ].join('|');
     if (key !== this._key) {
       this._key = key;
@@ -1079,7 +1233,7 @@ class EnergyHubCard extends HTMLElement {
     const fresh = ring.filter((d) => !held.has(d.entity)).sort((a, b) => avg(b.entity) - avg(a.entity)); // biggest first, so they land nearest the hub
     for (const d of fresh) {
       let i = slots.indexOf(null);
-      if (i < 0 && slots.length < EHC_RING_MAX) i = slots.length;
+      if (i < 0 && slots.length < MEC_RING_MAX) i = slots.length;
       if (i < 0) {
         // full: take the spot of an idle load with the lowest average, else of a clearly smaller active one
         let best = Infinity;
@@ -1125,7 +1279,7 @@ class EnergyHubCard extends HTMLElement {
     const sizes = ['tiny', 'small', 'medium', 'large'];
     let want = sizes.indexOf(this._c && this._c.battery_scale) >= 0 ? sizes.indexOf(this._c.battery_scale) : 3;
     if (multi) want = Math.max(1, Math.min(want, nb >= 3 ? 1 : 2)); // `tiny` is for a single battery: with several it becomes `small`
-    const bsz = EHC_BATTERY_SIZES[sizes[want]];
+    const bsz = MEC_BATTERY_SIZES[sizes[want]];
     const bw = bsz[0] * u; // battery width
     const bgap = 18 * u; // space between batteries
     const busH = 16 * u; // the shared bus sits this far beyond the batteries
@@ -1185,7 +1339,7 @@ class EnergyHubCard extends HTMLElement {
     // Left column, top to bottom in `column_order`. Default: solar, battery, grid when solar also feeds the battery
     // directly (so that cable runs straight down), otherwise solar, grid, battery. Grid-fed loads (car charger) hang
     // off the pylon on the side away from the battery.
-    const order = ehcColumnOrder(this._c, hasSolar, hasBat, hasSB);
+    const order = mecColumnOrder(this._c, hasSolar, hasBat, hasSB);
     const iS = order.indexOf('solar'), iB = order.indexOf('battery'), iG = order.indexOf('grid');
     const sbAdj = hasSB && iB === iS + 1; // solar directly above the battery: straight cable down between them
     const sbLane = hasSB && !sbAdj; // otherwise the solar -> battery cable runs down the left of the column
@@ -1257,6 +1411,94 @@ class EnergyHubCard extends HTMLElement {
     const laneX = xc - colHalfL - 14 * u;
     const lane = (hasBat && !gbAdj) || sbLane;
 
+    // Always-visible nested sub-devices: fan outward from their parent node, with obstacle avoidance
+    const subItems = [];
+    if ((this._c && this._c.subdevice_display ? this._c.subdevice_display : 'always') === 'always') {
+      const placeKids = (parNode, dev, baseAng, depth, fromGrid) => {
+        if (!dev || !dev.hasChildren) return;
+        const visKids = (dev.children || []).filter((k) => k.vis || k.always_show);
+        if (!visKids.length) return;
+        const Dc = Math.max(44 * u, D * (depth === 1 ? 0.76 : 0.68));
+        const rc = Dc / 2;
+        const m = visKids.length;
+        let dist = parNode.r + rc + 24 * u;
+        const minStep = (dd) => 2 * Math.asin(Math.min(0.95, (Dc + 8 * u) / (2 * dd)));
+        while (m > 1 && (m - 1) * minStep(dist) > 2.3) dist *= 1.08;
+        const step = m > 1 ? Math.max(minStep(dist), 0.44) : 0;
+        visKids.forEach((kd, idx) => {
+          const a = baseAng + (idx - (m - 1) / 2) * step;
+          const node = {
+            dev: kd,
+            par: parNode,
+            D: Dc,
+            r: rc,
+            x: parNode.x + dist * Math.cos(a),
+            y: parNode.y + dist * Math.sin(a),
+            depth,
+            fromGrid,
+          };
+          subItems.push(node);
+          placeKids(node, kd, a, depth + 1, fromGrid);
+        });
+      };
+      items.forEach((it) => {
+        const par = { x: it.x, y: it.y, r };
+        placeKids(par, it.dev, Math.atan2(it.y, it.x), 1, false);
+      });
+      pins.forEach((p) => {
+        const par = { x: p.x, y: p.y, r: rg };
+        placeKids(par, p.dev, Math.PI, 1, true);
+      });
+      if (subItems.length) {
+        const obs = [
+          { x: 0, y: 0, r: hr },
+          { x: xc, y: (pTopH + pBotH) / 2, r: Math.max(pw / 2, (pBotH - pTopH) / 2) },
+          ...pins.map((p) => ({ x: p.x, y: p.y, r: rg })),
+          ...items.map((it) => ({ x: it.x, y: it.y, r })),
+        ];
+        if (hasBat) obs.push({ x: xc, y: (by0 + by1) / 2, r: Math.max((multi ? Wb : bw) / 2, (by1 - by0) / 2) });
+        if (sol) obs.push({ x: xc, y: sol.t + sol.h / 2, r: Math.max(sol.w / 2, sol.h / 2) });
+        for (let iter = 0; iter < 45; iter++) {
+          let moved = false;
+          for (let i = 0; i < subItems.length; i++) {
+            const s = subItems[i];
+            // keep clear of own parent
+            let dx = s.x - s.par.x, dy = s.y - s.par.y, d = Math.hypot(dx, dy) || 0.01;
+            const minPar = s.par.r + s.r + 14 * u;
+            if (d < minPar - 0.5) {
+              s.x = s.par.x + (dx / d) * minPar;
+              s.y = s.par.y + (dy / d) * minPar;
+              moved = true;
+            }
+            // keep clear of all fixed obstacles
+            for (let k = 0; k < obs.length; k++) {
+              const o = obs[k];
+              dx = s.x - o.x; dy = s.y - o.y; d = Math.hypot(dx, dy) || 0.01;
+              const need = o.r + s.r + 8 * u;
+              if (d < need - 0.5) {
+                s.x = o.x + (dx / d) * need;
+                s.y = o.y + (dy / d) * need;
+                moved = true;
+              }
+            }
+            // keep clear of sibling sub-items
+            for (let j = i + 1; j < subItems.length; j++) {
+              const t = subItems[j];
+              dx = t.x - s.x; dy = t.y - s.y; d = Math.hypot(dx, dy) || 0.01;
+              const need = s.r + t.r + 8 * u;
+              if (d < need - 0.5) {
+                const push = (need - d) / 2, ux = dx / d, uy = dy / d;
+                s.x -= ux * push; s.y -= uy * push;
+                t.x += ux * push; t.y += uy * push;
+                moved = true;
+              }
+            }
+          }
+          if (!moved) break;
+        }
+      }
+    }
+
     const boxes = [];
     const addR = (x1, y1, x2, y2) => boxes.push([x1, y1, x2, y2]);
     const add = (x, y, rr) => addR(x - rr, y - rr, x + rr, y + rr);
@@ -1270,12 +1512,13 @@ class EnergyHubCard extends HTMLElement {
     if (sol) addR(xc - sw / 2 - 8 * u, sol.t - 10 * u, xc + sw / 2 + 84 * u, sol.t + height.solar);
     if (lane) addR(laneX - 4 * u, colTop0 + gy, xc, colBot0 + gy);
     items.forEach((it) => add(it.x, it.y, r));
+    subItems.forEach((s) => add(s.x, s.y, s.r));
     const minX = Math.min(...boxes.map((b) => b[0]));
     const maxX = Math.max(...boxes.map((b) => b[2]));
     const minY = Math.min(...boxes.map((b) => b[1]));
     const maxY = Math.max(...boxes.map((b) => b[3]));
     return {
-      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, items, pins, trunks, R1, R2,
+      u, D, r, hr, rg, pw, pTop: pTopH, pBot: pBotH, gy, bw, bh, batCap, by0, by1, batAy, xc, sol, items, pins, trunks, subItems, R1, R2,
       nb, multi, bgap, busH, Wb, busT, busB,
       order, sbAdj, sbLane, gbAdj, pinsBelow, readUnder, laneX,
       dropped: ring.length - nIn - nOut,
@@ -1290,7 +1533,7 @@ class EnergyHubCard extends HTMLElement {
     const ring = slots || devs.filter((d) => !d.pin);
     const pinned = devs.filter((d) => d.pin).slice(0, 4);
 
-    const sbl = ehcSbList(c);
+    const sbl = mecSbList(c);
     const hasSolar = !!(c.solar || sbl.length);
     const hasSB = !!(sbl.length && hasBat);
     let L = this._layout(1, ring, pinned, hasBat, hasSolar, hasSB);
@@ -1506,17 +1749,44 @@ class EnergyHubCard extends HTMLElement {
         this._addNode('solb', 0, 0, 0, { rd: true, ctr: !L.sbAdj, box, color: col.solar, entity: sbl[0] });
       }
     }
+    const subMode = c.subdevice_display || 'always';
+    (L.subItems || []).forEach((s) => {
+      const px = sx + s.par.x, py = sy + s.par.y;
+      const cx = sx + s.x, cy = sy + s.y;
+      const dx = cx - px, dy = cy - py, d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      this._addWire('sub:' + s.dev.entity, `M${px + ux * s.par.r} ${py + uy * s.par.r} L${cx - ux * s.r} ${cy - uy * s.r}`);
+    });
     L.pins.forEach((p) => {
+      const exp = subMode !== 'always' && p.dev.hasChildren;
       this._addNode('d:' + p.dev.entity, gx, sy + p.y, rg * 2, {
-        icon: p.dev.icon, color: col.grid, entity: p.dev.entity, label: p.dev.name, dropIconWhenSmall: true,
+        icon: p.dev.icon, color: col.grid, entity: exp ? undefined : p.dev.entity, label: p.dev.name, dropIconWhenSmall: true,
+        grp: exp, badge: exp ? p.dev.realChildCount : undefined, onClick: exp ? () => this._toggle(p.dev.entity) : null,
         extra: p.dev.extra, xa: (L.pinsBelow ? 1 : -1) * Math.PI / 2, // the cable arrives from the pylon, so the extra sits on the far side
       });
     });
     L.items.forEach((it) => {
       const g = it.dev.isGroup;
+      const exp = !g && subMode !== 'always' && it.dev.hasChildren;
       this._addNode('d:' + it.dev.entity, sx + it.x, sy + it.y, D, g
         ? { icon: it.dev.icon, dropIconWhenSmall: true, grp: true, badge: it.dev.members.length, color: it.dev.color, label: it.dev.name, onClick: () => this._toggle(it.dev.entity) }
-        : { noIcon: true, color: it.dev.color, entity: it.dev.isUnknown ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
+        : exp
+          ? { noIcon: true, grp: true, badge: it.dev.realChildCount, color: it.dev.color, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x), onClick: () => this._toggle(it.dev.entity) }
+          : { noIcon: true, color: it.dev.color, entity: it.dev.isUnknown ? undefined : it.dev.entity, label: it.dev.name, extra: it.dev.extra, xa: Math.atan2(it.y, it.x) }); // the cable arrives from the hub: the extra sits opposite
+    });
+    (L.subItems || []).forEach((s) => {
+      const cx = sx + s.x, cy = sy + s.y;
+      const px = sx + s.par.x, py = sy + s.par.y;
+      this._addNode('sub:' + s.dev.entity, cx, cy, s.D, {
+        noIcon: true,
+        sub: true,
+        subother: !!s.dev.isSubOther,
+        color: s.dev.color,
+        entity: s.dev.isSubOther ? undefined : s.dev.entity,
+        label: s.dev.name,
+        extra: s.dev.extra,
+        xa: Math.atan2(cy - py, cx - px),
+      });
     });
     this._placeExtras();
     if (this._open) this._expand(); // a rebuild (resize, a device appearing) keeps an open group open
@@ -1582,7 +1852,7 @@ class EnergyHubCard extends HTMLElement {
   _addNode(key, x, y, size, o) {
     const box = o.box || { l: x - size / 2, t: y - size / 2, w: size, h: size };
     const el = document.createElement('div');
-    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '');
+    el.className = 'node idle' + (o.home ? ' home' : '') + (o.pylon ? ' pylon' : '') + (o.solar ? ' solar' : '') + (o.rd ? ' rd' : '') + (o.ctr ? ' ctr' : '') + (o.grp ? ' grp' : '') + (o.xn ? ' xn' : '') + (o.sub ? ' sub' : '') + (o.subother ? ' subother' : '');
     el.style.cssText = `left:${box.l}px;top:${box.t}px;width:${box.w}px;height:${box.h}px;--c:${o.color}`;
     el.innerHTML =
       '<div class="top"></div><ha-icon></ha-icon><div class="val"></div><div class="val2"></div><div class="sub"></div><div class="nm"></div>';
@@ -1594,7 +1864,7 @@ class EnergyHubCard extends HTMLElement {
       icon = box;
     } else if (o.pylon) {
       const holder = document.createElement('div');
-      holder.innerHTML = ehcPylonSvg();
+      holder.innerHTML = mecPylonSvg();
       const svg = holder.firstElementChild;
       svg.style.width = '100%';
       svg.style.height = 64 * this._layoutInfo.u + 'px';
@@ -1630,7 +1900,7 @@ class EnergyHubCard extends HTMLElement {
       el.appendChild(svg);
     }
     if (o.label) {
-      const text = ehcSplitLabel(o.label, o.noIcon ? 3 : 2);
+      const text = mecSplitLabel(o.label, o.noIcon ? 3 : 2);
       const longest = Math.max(...text.split('\n').map((l) => l.length));
       const base = longest <= 7 ? 10.5 : longest <= 9 ? 9.5 : longest <= 11 ? 8.5 : 7.5;
       const nm = el.querySelector('.nm');
@@ -1696,10 +1966,10 @@ class EnergyHubCard extends HTMLElement {
     el.style.setProperty('--nh', ((cap ? 6 : 10) * u).toFixed(1) + 'px');
     el.style.setProperty('--bsc', Math.min(1, w / (112 * u)).toFixed(3)); // text shrinks with a smaller battery
     // while charging the whole fill is `charge_shimmer` (purple); the shimmer bands sweeping through it are a lighter tint of it
-    const hi = ehcTint(this._c.colors.charge_shimmer, 0.6);
-    el.style.setProperty('--sh0', ehcRgba(hi, 0));
-    el.style.setProperty('--shc', ehcRgba(hi, 0.75));
-    el.style.setProperty('--shc2', ehcRgba(hi, 0.55));
+    const hi = mecTint(this._c.colors.charge_shimmer, 0.6);
+    el.style.setProperty('--sh0', mecRgba(hi, 0));
+    el.style.setProperty('--shc', mecRgba(hi, 0.75));
+    el.style.setProperty('--shc2', mecRgba(hi, 0.55));
     el.querySelectorAll(':scope > .x2').forEach((n) => n.remove());
     const bx2 = o.extra ? this._makeExtra(el, { l, t, w, h }, { extra: o.extra, xa: Math.PI / 4 }, Math.min(w, h), false) : null;
     this._nodes.set(i ? 'battery' + (i + 1) : 'battery', {
@@ -1715,7 +1985,7 @@ class EnergyHubCard extends HTMLElement {
     const col = c.colors;
     const hasBat = this._hasBattery();
 
-    let G = ehcWatts(h, c.grid) || 0;
+    let G = mecWatts(h, c.grid) || 0;
     if (c.grid_invert) G = -G;
 
     // batteries: separate "into battery" and "out to house" sensors (or a single signed one as a fallback); the wires use the totals
@@ -1724,10 +1994,10 @@ class EnergyHubCard extends HTMLElement {
       let ch = 0;
       let di = 0;
       if (b.charge || b.discharge) {
-        ch = Math.max(0, ehcWatts(h, b.charge) || 0);
-        di = Math.max(0, ehcWatts(h, b.discharge) || 0);
+        ch = Math.max(0, mecWatts(h, b.charge) || 0);
+        di = Math.max(0, mecWatts(h, b.discharge) || 0);
       } else if (b.signed) {
-        let B = ehcWatts(h, b.signed) || 0;
+        let B = mecWatts(h, b.signed) || 0;
         if (b.invert) B = -B;
         di = Math.max(0, B);
         ch = Math.max(0, -B);
@@ -1737,9 +2007,9 @@ class EnergyHubCard extends HTMLElement {
     const chg = per.reduce((a, x) => a + x.chg, 0);
     const dis = per.reduce((a, x) => a + x.dis, 0);
 
-    const S = c.solar ? Math.max(0, ehcWatts(h, c.solar) || 0) : 0; // solar -> house
-    const sbl = ehcSbList(c);
-    const SB = hasBat ? sbl.reduce((a, id) => a + Math.max(0, ehcWatts(h, id) || 0), 0) : 0; // solar -> batteries, direct (all units added up)
+    const S = c.solar ? Math.max(0, mecWatts(h, c.solar) || 0) : 0; // solar -> house
+    const sbl = mecSbList(c);
+    const SB = hasBat ? sbl.reduce((a, id) => a + Math.max(0, mecWatts(h, id) || 0), 0) : 0; // solar -> batteries, direct (all units added up)
     const ws = devs.map((d) => Math.max(0, this._w(h, d.entity) || 0));
     const pinned = devs.reduce((a, d, i) => a + (d.pin ? ws[i] : 0), 0);
 
@@ -1750,7 +2020,7 @@ class EnergyHubCard extends HTMLElement {
     const hubLoad = Math.max(0, toHub + S + dis); // solar feeds the house directly
     // "Unknown" = what the house draws beyond every included device (idle or hidden ones count too)
     let known = 0;
-    (this._allIds || []).forEach((id) => (known += Math.max(0, ehcWatts(h, id) || 0)));
+    (this._allIds || []).forEach((id) => (known += Math.max(0, mecWatts(h, id) || 0)));
     const unkW = c.unknown ? Math.max(0, hubLoad - known) : 0;
     this._unkW = unkW;
     devs.forEach((d, i) => {
@@ -1796,7 +2066,7 @@ class EnergyHubCard extends HTMLElement {
         amps = G / ((vs > 0 ? vs : 230) * ph);
       }
       // `grid_bands` (explicit amps) overrides the default fuse-relative bands
-      const bands = (c.grid_bands || EHC_GRID_BANDS.map(([f, col2]) => [f * (c.fuse_rating > 0 ? c.fuse_rating : 100), col2])).slice().sort((a, b) => b[0] - a[0]);
+      const bands = (c.grid_bands || MEC_GRID_BANDS.map(([f, col2]) => [f * (c.fuse_rating > 0 ? c.fuse_rating : 100), col2])).slice().sort((a, b) => b[0] - a[0]);
       const hit = bands.find((b) => amps > b[0]);
       if (hit) gridColor = hit[1];
     }
@@ -1811,7 +2081,7 @@ class EnergyHubCard extends HTMLElement {
       if (sn.q !== q) {
         sn.q = q;
         this._uid = this._uid || Math.random().toString(36).slice(2, 7);
-        sn.icon.innerHTML = ehcSolarSvg(q / 50, this._uid, col.solar);
+        sn.icon.innerHTML = mecSolarSvg(q / 50, this._uid, col.solar);
       }
       if (sn.x2 && c.solar_extra) this._setExtra(sn.x2, this._extraText(h, c.solar_extra));
       sn.el.classList.toggle('on', tot >= thr);
@@ -1849,7 +2119,7 @@ class EnergyHubCard extends HTMLElement {
         key: i ? 'battery' + (i + 1) : 'battery',
         name: b.name || (bats.length > 1 ? this._t('battery') + ' ' + (i + 1) : ''),
         soc: x.soc,
-        fill: charging ? c.colors.charge_shimmer : c.colors.battery_fill || ehcFillColor(x.soc), // purple while charging, else by state of charge (colors.battery_fill forces one fixed colour)
+        fill: charging ? c.colors.charge_shimmer : c.colors.battery_fill || mecFillColor(x.soc), // purple while charging, else by state of charge (colors.battery_fill forces one fixed colour)
         color: `hsl(${Math.round(120 * (1 - f))} 90% 50%)`,
         glow: 6 + 16 * f,
         charging,
@@ -1858,10 +2128,19 @@ class EnergyHubCard extends HTMLElement {
         x2: b.extra ? this._extraText(h, b.extra) : undefined,
       });
     });
+    const subMode = c.subdevice_display || 'always';
     devs.forEach((d, i) => {
       // background glow grows with power up to `device_glow_max`
       const f = Math.min(1, ws[i] / (c.device_glow_max > 0 ? c.device_glow_max : 2000));
-      this._node('d:' + d.entity, { val: this._fmt(ws[i]), active: ws[i] >= dthr, glow: d.pin ? null : { blur: 4 + 30 * f, spread: -2 + 6 * f }, badge: d.isGroup ? d.members.length : undefined, x2: d.extra ? this._extraText(h, d.extra) : undefined });
+      const badge = d.isGroup ? d.members.length : (subMode !== 'always' && d.hasChildren ? d.realChildCount : undefined);
+      this._node('d:' + d.entity, { val: this._fmt(ws[i]), active: ws[i] >= dthr, glow: d.pin ? null : { blur: 4 + 30 * f, spread: -2 + 6 * f }, badge, x2: d.extra ? this._extraText(h, d.extra) : undefined });
+    });
+    ((this._layoutInfo && this._layoutInfo.subItems) || []).forEach((s) => {
+      const w = s.dev.isSubOther ? this._subOtherW(h, s.dev.parent) : Math.max(0, mecWatts(h, s.dev.entity) || 0);
+      const key = 'sub:' + s.dev.entity;
+      const f = Math.min(1, w / (c.device_glow_max > 0 ? c.device_glow_max : 2000));
+      this._flow(key, w, s.fromGrid ? [[1, col.grid]] : mix, dthr);
+      this._node(key, { val: this._fmt(w), active: w >= dthr, glow: { blur: 4 + 30 * f, spread: -2 + 6 * f }, x2: s.dev.extra ? this._extraText(h, s.dev.extra) : undefined });
     });
     this._mix = mix;
     this._dthr = dthr;
@@ -1869,14 +2148,41 @@ class EnergyHubCard extends HTMLElement {
     this._applyExpansion(h, mix, dthr);
   }
 
-  // ------------------------------------------------------- group expansion
+  // ------------------------------------------------------- group & sub-device expansion
+  _expandTarget(key) {
+    return key ? (this._grpDev.get(key) || this._subDev.get(key) || null) : null;
+  }
+
   _toggle(key) {
-    if (this._open === key) return this._close();
+    if (this._open === key && !(this._openStack && this._openStack.length)) return this._close();
+    this._openStack = [];
     this._open = key;
     this._low = false;
     this._arm();
     this._expand();
     this._refresh();
+  }
+
+  _drillInto(key) {
+    if (!this._expandTarget(key)) return;
+    this._openStack = this._openStack || [];
+    if (this._open) this._openStack.push(this._open);
+    this._open = key;
+    this._low = false;
+    this._arm();
+    this._expand();
+    this._refresh();
+  }
+
+  _back() {
+    if (this._low) return this._toggleLow();
+    if (this._openStack && this._openStack.length) {
+      this._open = this._openStack.pop();
+      this._low = false;
+      this._arm();
+      this._expand();
+      this._refresh();
+    }
   }
 
   _toggleLow() {
@@ -1893,6 +2199,7 @@ class EnergyHubCard extends HTMLElement {
   _close() {
     clearTimeout(this._openT);
     this._open = null;
+    this._openStack = [];
     this._low = false;
     this._collapse();
   }
@@ -1938,31 +2245,49 @@ class EnergyHubCard extends HTMLElement {
     if (this._root) this._root.querySelectorAll('.node.grp.open').forEach((n) => n.classList.remove('open'));
   }
 
-  // members of a group split by the display threshold: loads below `hide_below` are gathered under "Low demand"
+  _memberW(h, m) {
+    if (!m) return 0;
+    if (m.isSubOther) return this._subOtherW(h, m.parent);
+    return Math.max(0, mecWatts(h, m.entity) || 0);
+  }
+
+  // members of a group or parent device split by the display threshold: loads below `hide_below` gather under "Low demand"
   _lowSplit(dev) {
     const h = this._hass;
     const thr = this._c.hide_below;
     const shown = [], low = [];
-    dev.members.forEach((m) => ((ehcWatts(h, m.entity) || 0) < thr ? low : shown).push(m));
-    const by = (a, b) => (ehcWatts(h, b.entity) || 0) - (ehcWatts(h, a.entity) || 0);
+    let subOther = null;
+    (dev.members || []).forEach((m) => {
+      if (m.isSubOther) {
+        if (this._subOtherW(h, m.parent) >= thr) subOther = m;
+        return;
+      }
+      (this._memberW(h, m) < thr ? low : shown).push(m);
+    });
+    const by = (a, b) => this._memberW(h, b) - this._memberW(h, a);
     if (low.length < 2) shown.push(...low.splice(0)); // a "Low demand" tile needs at least two devices
-    return { shown: shown.sort(by), low: low.sort(by) };
+    shown.sort(by);
+    if (subOther) shown.push(subOther);
+    return { shown, low: low.sort(by) };
   }
 
   _sigOf(dev) {
-    const lows = new Set(this._lowSplit(dev).low.map((m) => m.entity));
-    return dev.members.map((m) => m.entity + (lows.has(m.entity) ? 'L' : '')).sort().join(',');
+    const { shown, low } = this._lowSplit(dev);
+    const lows = new Set(low.map((m) => m.entity));
+    return [...shown, ...low].map((m) => m.entity + (lows.has(m.entity) ? 'L' : '') + (m.hasChildren ? '#' + m.realChildCount : '')).sort().join(',');
   }
 
   _expand() {
     this._collapse();
     const key = this._open;
-    const dev = key && this._grpDev.get(key);
+    const dev = this._expandTarget(key);
     const L = this._layoutInfo;
-    const it = L && L.items.find((i) => i.dev.entity === key);
-    const node = this._nodes.get('d:' + key);
+    const rootKey = (this._openStack && this._openStack.length) ? this._openStack[0] : key;
+    const it = L && (L.items.find((i) => i.dev.entity === rootKey) || L.pins.find((p) => p.dev.entity === rootKey));
+    const node = this._nodes.get('d:' + rootKey);
     if (!dev || !it || !node) {
       this._open = null;
+      this._openStack = [];
       return;
     }
     const { shown, low } = this._lowSplit(dev);
@@ -1982,13 +2307,15 @@ class EnergyHubCard extends HTMLElement {
     this._stage.appendChild(scrim);
     this._scrim = scrim;
     node.el.classList.add('open');
-    if (this._c.group_expand === 'inline' && !dev.overflow) this._expandInline(dev, it, shown, low, scrim); // the overflow node is always a pop-up
+    const inlineMode = dev.isGroup ? (this._c.group_expand === 'inline' && !dev.overflow) : (this._c.subdevice_display === 'inline');
+    const drilled = !!(this._openStack && this._openStack.length);
+    if (inlineMode && !drilled) this._expandInline(dev, it, shown, low, scrim);
     else this._expandPopup(dev, shown, low, scrim);
   }
 
   _openHistory() {
     if (this._hist || !this._hass) return;
-    this._hist = new EhcGridHistory(this);
+    this._hist = new MecGridHistory(this);
   }
 
   _moreInfo(entityId) {
@@ -2000,30 +2327,43 @@ class EnergyHubCard extends HTMLElement {
     const lowName = this._t('low_demand');
     const pop = document.createElement('div');
     pop.className = 'pop';
+    const canInfo = !dev.isGroup && !dev.isUnknown && !dev.isSubOther;
     pop.innerHTML =
-      '<div class="ph"><button class="pb" type="button" aria-label="Back">←</button><ha-icon></ha-icon><span class="pt"></span><span class="pv"></span><button class="px" type="button" aria-label="Close">✕</button></div><div class="pg"></div>';
-    pop.querySelector('ha-icon').setAttribute('icon', dev.icon);
+      '<div class="ph"><button class="pb" type="button" aria-label="Back">←</button><ha-icon></ha-icon><span class="pt"></span><span class="pv"></span>' +
+      (canInfo ? '<button class="pi" type="button"></button>' : '') +
+      '<button class="px" type="button" aria-label="Close">✕</button></div><div class="pg"></div>';
+    pop.querySelector('ha-icon').setAttribute('icon', dev.icon || 'mdi:flash');
     pop.querySelector('.pt').textContent = this._low ? dev.name + ' · ' + lowName : dev.name;
     const back = pop.querySelector('.pb');
-    back.style.display = this._low ? '' : 'none';
-    back.addEventListener('click', () => this._toggleLow());
+    back.style.display = (this._low || (this._openStack && this._openStack.length)) ? '' : 'none';
+    back.addEventListener('click', () => this._back());
+    if (canInfo) {
+      const pi = pop.querySelector('.pi');
+      pi.textContent = this._t('sensor_details');
+      pi.addEventListener('click', () => {
+        this._arm();
+        this._moreInfo(dev.entity);
+      });
+    }
     pop.querySelector('.px').addEventListener('click', () => this._close());
     pop.addEventListener('pointermove', () => this._touch());
     const grid = pop.querySelector('.pg');
     const tile = (m, lowTile) => {
       const el = document.createElement('div');
-      el.className = 'pn idle' + (lowTile ? ' lw' : '');
-      el.style.setProperty('--c', dev.color);
-      el.innerHTML = '<div class="val"></div><div class="nm"></div>';
+      el.className = 'pn idle' + (lowTile ? ' lw' : '') + (m && m.isSubOther ? ' subother' : '') + (m && m.hasChildren ? ' hasch' : '');
+      el.style.setProperty('--c', (m && m.color) || dev.color);
+      el.innerHTML = '<div class="val"></div><div class="nm"></div>' + (m && m.hasChildren ? `<div class="pbdg">${m.realChildCount}</div>` : '');
       el.querySelector('.nm').textContent = lowTile ? `${lowName} (${low.length})` : m.name;
       el.title = lowTile ? lowName : m.name;
       el.addEventListener('click', () => {
         if (lowTile) return this._toggleLow();
+        if (m.isSubOther) return;
+        if (m.hasChildren) return this._drillInto(m.entity);
         this._arm();
         this._moreInfo(m.entity);
       });
       grid.appendChild(el);
-      return { entity: lowTile ? null : m.entity, low: lowTile, el, val: el.querySelector('.val') };
+      return { entity: lowTile ? null : m.entity, low: lowTile, isSubOther: !!(m && m.isSubOther), parent: m && m.parent, el, val: el.querySelector('.val') };
     };
     this._xRows = (this._low ? low : shown).map((m) => tile(m, false));
     if (!this._low && low.length) this._xRows.push(tile(null, true));
@@ -2107,11 +2447,16 @@ class EnergyHubCard extends HTMLElement {
     const vb = (this._svg.getAttribute('viewBox') || '0 0 360 400').split(/\s+/).map(Number);
     const W = vb[2], H = vb[3];
     const gx = L.hx + it.x, gy = L.hy + it.y;
+    const parR = it.dev.pin ? L.rg : L.r;
+    const outAng = it.dev.pin ? Math.PI : Math.atan2(it.uy, it.ux);
     const Dm = Math.max(44, L.D * 0.74);
     const rm = Dm / 2;
-    const items = shown.slice(0, low.length ? 11 : 12).map((m) => ({ key: 'x:' + m.entity, entity: m.entity, name: m.name }));
-    if (low.length) items.push({ key: 'x:__low', low: true, name: this._t('low_demand') });
-    const pts = this._fan(gx, gy, L.r, Math.atan2(it.uy, it.ux), items.length, Dm, [], W, H, u);
+    const items = shown.slice(0, low.length ? 11 : 12).map((m) => ({
+      key: 'x:' + m.entity, entity: m.entity, name: m.name, color: m.color || dev.color,
+      isSubOther: !!m.isSubOther, hasChildren: !!m.hasChildren, realChildCount: m.realChildCount || 0,
+    }));
+    if (low.length) items.push({ key: 'x:__low', low: true, name: this._t('low_demand'), color: dev.color });
+    const pts = this._fan(gx, gy, parR, outAng, items.length, Dm, [], W, H, u);
     // wires live in the scrim's own svg so the dimming does not fade them
     const svg = document.createElementNS(SVGNS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -2129,19 +2474,24 @@ class EnergyHubCard extends HTMLElement {
         m.key, q.x, q.y, Dm,
         m.low
           ? { noIcon: true, grp: true, badge: low.length, color: dev.color, label: m.name, xn: true, onClick: () => this._toggleLow() }
-          : { noIcon: true, color: dev.color, entity: m.entity, label: m.name, xn: true }
+          : m.hasChildren
+            ? { noIcon: true, grp: true, badge: m.realChildCount, color: m.color, label: m.name, xn: true, onClick: () => this._drillInto(m.entity) }
+            : { noIcon: true, subother: !!m.isSubOther, color: m.color, entity: m.isSubOther ? undefined : m.entity, label: m.name, xn: true }
       );
       const el = this._nodes.get(m.key).el;
-      if (!m.low) el.addEventListener('click', () => this._arm());
+      if (!m.low && !m.hasChildren) el.addEventListener('click', () => this._arm());
       el.addEventListener('pointerenter', () => this._touch());
       this._xKeys.push(m.key);
     };
-    const gp = { x: gx, y: gy, r: L.r };
+    const gp = { x: gx, y: gy, r: parR };
     items.forEach((m, i) => draw(gp, pts[i], m));
     if (this._low && low.length) {
       const ti = items.length - 1, tp = pts[ti];
       const obstacles = [gp, ...pts.slice(0, ti).map((q) => ({ x: q.x, y: q.y, r: rm }))];
-      const sub = low.slice(0, 12).map((m) => ({ key: 'x:' + m.entity, entity: m.entity, name: m.name }));
+      const sub = low.slice(0, 12).map((m) => ({
+        key: 'x:' + m.entity, entity: m.entity, name: m.name, color: m.color || dev.color,
+        hasChildren: !!m.hasChildren, realChildCount: m.realChildCount || 0,
+      }));
       const pts2 = this._fan(tp.x, tp.y, rm, Math.atan2(tp.y - gy, tp.x - gx), sub.length, Dm, obstacles, W, H, u);
       sub.forEach((m, i) => draw({ x: tp.x, y: tp.y, r: rm }, pts2[i], m));
     }
@@ -2149,12 +2499,14 @@ class EnergyHubCard extends HTMLElement {
     this._gd = ogd;
   }
 
-  // a group whose members changed (or that is no longer on show) is rebuilt or closed; so is one where a load crossed the threshold
+  // a group or parent device whose members changed (or that is no longer on show) is rebuilt or closed
   _syncExpansion() {
     if (!this._open) return;
-    const dev = this._grpDev.get(this._open);
+    const dev = this._expandTarget(this._open);
     const L = this._layoutInfo;
-    if (!dev || !L || !L.items.some((i) => i.dev.entity === this._open)) return this._close();
+    const rootKey = (this._openStack && this._openStack.length) ? this._openStack[0] : this._open;
+    const hasRoot = L && (L.items.some((i) => i.dev.entity === rootKey) || L.pins.some((p) => p.dev.entity === rootKey));
+    if (!dev || !hasRoot) return this._close();
     if (this._sigOf(dev) !== this._xSig) this._expand();
   }
 
@@ -2165,10 +2517,10 @@ class EnergyHubCard extends HTMLElement {
       const f = Math.min(1, w / gmax);
       return { blur: 4 + 30 * f, spread: -2 + 6 * f };
     };
-    const lowW = (this._xLowIds || []).reduce((a, e) => a + Math.max(0, ehcWatts(h, e) || 0), 0);
+    const lowW = (this._xLowIds || []).reduce((a, e) => a + Math.max(0, mecWatts(h, e) || 0), 0);
     if (this._xRows) {
       this._xRows.forEach((r) => {
-        const w = r.low ? lowW : Math.max(0, ehcWatts(h, r.entity) || 0);
+        const w = r.low ? lowW : r.isSubOther ? this._subOtherW(h, r.parent) : Math.max(0, mecWatts(h, r.entity) || 0);
         const g = glow(w);
         r.val.textContent = this._fmt(w);
         r.el.classList.toggle('idle', w < dthr);
@@ -2180,7 +2532,8 @@ class EnergyHubCard extends HTMLElement {
     }
     this._xKeys.forEach((k) => {
       const isLow = k === 'x:__low';
-      const w = isLow ? lowW : Math.max(0, ehcWatts(h, k.slice(2)) || 0);
+      const id = k.slice(2);
+      const w = isLow ? lowW : id.startsWith('subother:') ? this._subOtherW(h, id.slice(9)) : Math.max(0, mecWatts(h, id) || 0);
       this._node(k, { val: this._fmt(w), active: w >= dthr, glow: glow(w), badge: isLow ? this._xLowIds.length : undefined });
       this._flow(k, w, mix, dthr);
     });
@@ -2296,7 +2649,7 @@ class EnergyHubCard extends HTMLElement {
     if (mixKey !== w.mixKey) {
       w.mixKey = mixKey;
       w.dots.forEach((dot, i) => {
-        const colr = ehcColorAt(mix, (i + 0.5) / w.n);
+        const colr = mecColorAt(mix, (i + 0.5) / w.n);
         dot.setAttribute('fill', colr);
         dot.setAttribute('stroke', colr);
         dot.setAttribute('r', (r * (this._k || 1)).toFixed(1));
@@ -2334,15 +2687,15 @@ class EnergyHubCard extends HTMLElement {
 }
 
 // ------------------------------------------------------------------ visual editor
-const EHC_ENT = { entity: { domain: 'sensor' } };
-const EHC_NUM = (min, max, unit, step) => ({ number: { min, max, step: step || 1, mode: 'box', ...(unit ? { unit_of_measurement: unit } : {}) } });
-function ehcGroupOf(h, id, c) {
+const MEC_ENT = { entity: { domain: 'sensor' } };
+const MEC_NUM = (min, max, unit, step) => ({ number: { min, max, step: step || 1, mode: 'box', ...(unit ? { unit_of_measurement: unit } : {}) } });
+function mecGroupOf(h, id, c) {
   const e = h.entities && h.entities[id];
   if (c.group_by === 'label') {
     const want = (Array.isArray(c.group_labels) ? c.group_labels : []).map((x) => String(x).toLowerCase());
     const found = ((e && e.labels) || []).map((l) => {
       const lab = h.labels && h.labels[l];
-      return { id: l, name: (lab && lab.name) || ehcPretty(l), icon: lab && lab.icon };
+      return { id: l, name: (lab && lab.name) || mecPretty(l), icon: lab && lab.icon };
     });
     let pool = found;
     if (want.length) {
@@ -2358,34 +2711,34 @@ function ehcGroupOf(h, id, c) {
   const aid = (e && e.area_id) || (dev && dev.area_id);
   if (!aid) return null;
   const a = h.areas && h.areas[aid];
-  return { key: 'g:area:' + aid, name: (a && a.name) || ehcPretty(aid), icon: (a && a.icon) || 'mdi:floor-plan' };
+  return { key: 'g:area:' + aid, name: (a && a.name) || mecPretty(aid), icon: (a && a.icon) || 'mdi:floor-plan' };
 }
 
-const EHC_LABEL_KEYS = ['house', 'grid', 'battery', 'solar', 'to_house', 'to_battery', 'unknown', 'low_demand'];
-const EHC_SEL = (opts) => ({ select: { mode: 'dropdown', options: opts } });
-const EHC_TAB_POWER = [
+const MEC_LABEL_KEYS = ['house', 'grid', 'battery', 'solar', 'to_house', 'to_battery', 'unknown', 'low_demand'];
+const MEC_SEL = (opts) => ({ select: { mode: 'dropdown', options: opts } });
+const MEC_TAB_POWER = [
   {
     type: 'expandable', name: '', title: 'Grid',
     schema: [
-      { name: 'grid', required: true, selector: EHC_ENT },
+      { name: 'grid', required: true, selector: MEC_ENT },
       { name: 'grid_invert', selector: { boolean: {} } },
       { name: 'grid_history', selector: { boolean: {} } },
-      { name: 'fuse_rating', selector: EHC_NUM(10, 300, 'A') },
+      { name: 'fuse_rating', selector: MEC_NUM(10, 300, 'A') },
       { name: 'grid_current', selector: { entity: { domain: 'sensor', multiple: true } } },
-      { name: 'phases', selector: EHC_NUM(1, 3) },
-      { name: 'grid_extra', selector: EHC_ENT },
+      { name: 'phases', selector: MEC_NUM(1, 3) },
+      { name: 'grid_extra', selector: MEC_ENT },
     ],
   },
   {
     type: 'expandable', name: '', title: 'Battery',
     schema: [
       { name: 'battery_name', selector: { text: {} } },
-      { name: 'battery_charge', selector: EHC_ENT },
-      { name: 'battery_discharge', selector: EHC_ENT },
-      { name: 'battery_soc', selector: EHC_ENT },
-      { name: 'battery_extra', selector: EHC_ENT },
-      { name: 'inverter_limit', selector: EHC_NUM(500, 100000, 'W', 100) },
-      { name: 'battery_scale', selector: EHC_SEL([{ value: 'tiny', label: 'Tiny (single battery only)' }, { value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]) },
+      { name: 'battery_charge', selector: MEC_ENT },
+      { name: 'battery_discharge', selector: MEC_ENT },
+      { name: 'battery_soc', selector: MEC_ENT },
+      { name: 'battery_extra', selector: MEC_ENT },
+      { name: 'inverter_limit', selector: MEC_NUM(500, 100000, 'W', 100) },
+      { name: 'battery_scale', selector: MEC_SEL([{ value: 'tiny', label: 'Tiny (single battery only)' }, { value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]) },
     ],
   },
   // up to two more batteries, all in parallel with the first; stored as `batteries:` in the YAML
@@ -2393,72 +2746,81 @@ const EHC_TAB_POWER = [
     type: 'expandable', name: '', title: `Battery ${n} (optional)`,
     schema: [
       { name: `b${n}_name`, selector: { text: {} } },
-      { name: `b${n}_charge`, selector: EHC_ENT },
-      { name: `b${n}_discharge`, selector: EHC_ENT },
-      { name: `b${n}_soc`, selector: EHC_ENT },
-      { name: `b${n}_solar`, selector: EHC_ENT },
-      { name: `b${n}_extra`, selector: EHC_ENT },
-      { name: `b${n}_limit`, selector: EHC_NUM(500, 100000, 'W', 100) },
+      { name: `b${n}_charge`, selector: MEC_ENT },
+      { name: `b${n}_discharge`, selector: MEC_ENT },
+      { name: `b${n}_soc`, selector: MEC_ENT },
+      { name: `b${n}_solar`, selector: MEC_ENT },
+      { name: `b${n}_extra`, selector: MEC_ENT },
+      { name: `b${n}_limit`, selector: MEC_NUM(500, 100000, 'W', 100) },
     ],
   })),
   {
     type: 'expandable', name: '', title: 'Solar',
     schema: [
-      { name: 'solar', selector: EHC_ENT },
-      { name: 'solar_battery', selector: EHC_ENT },
-      { name: 'solar_max_power', selector: EHC_NUM(100, 100000, 'W', 100) },
-      { name: 'solar_extra', selector: EHC_ENT },
+      { name: 'solar', selector: MEC_ENT },
+      { name: 'solar_battery', selector: MEC_ENT },
+      { name: 'solar_max_power', selector: MEC_NUM(100, 100000, 'W', 100) },
+      { name: 'solar_extra', selector: MEC_ENT },
     ],
   },
   {
     type: 'expandable', name: '', title: 'House',
-    schema: [{ name: 'house_extra', selector: EHC_ENT }],
+    schema: [{ name: 'house_extra', selector: MEC_ENT }],
   },
 ];
-const EHC_TAB_DEVICES = [
+const MEC_TAB_DEVICES = [
   { name: 'auto_discover', selector: { boolean: {} } },
   { name: 'unknown', selector: { boolean: {} } },
   { name: 'unknown_name', selector: { text: {} } },
+  {
+    name: 'subdevice_display',
+    selector: MEC_SEL([
+      { value: 'always', label: 'Always show as branches' },
+      { value: 'inline', label: 'Expand in place on click' },
+      { value: 'popup', label: 'Open pop-up on click' },
+    ]),
+  },
+  { name: 'subdevice_other', selector: { boolean: {} } },
 ];
 // the group options are greyed out until grouping is switched on
-const ehcTabGroups = (on) =>
+const mecTabGroups = (on) =>
   [
     { name: 'grouping', selector: { boolean: {} } },
-    { name: 'group_by', selector: EHC_SEL([{ value: 'area', label: 'Area' }, { value: 'label', label: 'Label' }]) },
-    { name: 'group_expand', selector: EHC_SEL([{ value: 'popup', label: 'Pop-up' }, { value: 'inline', label: 'In place' }]) },
-    { name: 'group_timeout', selector: EHC_NUM(0, 300, 's') },
-    { name: 'group_min', selector: EHC_NUM(1, 10) },
-    { name: 'group_ungrouped', selector: EHC_SEL([{ value: 'ring', label: 'Leave as they are' }, { value: 'other', label: 'Collect into "Other"' }]) },
+    { name: 'group_by', selector: MEC_SEL([{ value: 'area', label: 'Area' }, { value: 'label', label: 'Label' }]) },
+    { name: 'group_expand', selector: MEC_SEL([{ value: 'popup', label: 'Pop-up' }, { value: 'inline', label: 'In place' }]) },
+    { name: 'group_timeout', selector: MEC_NUM(0, 300, 's') },
+    { name: 'group_min', selector: MEC_NUM(1, 10) },
+    { name: 'group_ungrouped', selector: MEC_SEL([{ value: 'ring', label: 'Leave as they are' }, { value: 'other', label: 'Collect into "Other"' }]) },
     { name: 'group_labels', selector: { text: { multiple: true } } },
   ].map((f, i) => (i && !on ? { ...f, disabled: true } : f));
-const EHC_TAB_DISPLAY = [
+const MEC_TAB_DISPLAY = [
   { name: 'title', selector: { text: {} } },
-  { name: 'house_position', selector: EHC_SEL([{ value: 'grid', label: 'Level with the grid pylon' }, { value: 'auto', label: 'Automatic (shortest card)' }]) },
+  { name: 'house_position', selector: MEC_SEL([{ value: 'grid', label: 'Level with the grid pylon' }, { value: 'auto', label: 'Automatic (shortest card)' }]) },
   {
     name: 'column_order',
-    selector: EHC_SEL(
+    selector: MEC_SEL(
       [['auto', 'Automatic'], ['solar,battery,grid', 'Solar, battery, grid'], ['solar,grid,battery', 'Solar, grid, battery'], ['battery,solar,grid', 'Battery, solar, grid'],
         ['grid,solar,battery', 'Grid, solar, battery'], ['battery,grid,solar', 'Battery, grid, solar'], ['grid,battery,solar', 'Grid, battery, solar']].map(([value, label]) => ({ value, label }))
     ),
   },
-  { name: 'auto_hold', selector: EHC_NUM(0, 3600, 's') },
-  { name: 'slot_hold_minutes', selector: EHC_NUM(0, 1440, 'min') },
-  { name: 'hide_below', selector: EHC_NUM(0, 500, 'W') },
-  { name: 'kw_decimals', selector: EHC_NUM(1, 2, '', 1) },
-  { name: 'extra_size', selector: EHC_SEL([{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large (text 2 px bigger)' }]) },
-  { name: 'max_scale', selector: EHC_NUM(1, 5, '', 0.5) },
-  { name: 'flow_min', selector: EHC_NUM(0, 500, 'W') },
-  { name: 'device_glow_max', selector: EHC_NUM(100, 20000, 'W', 100) },
-  { name: 'speed', selector: EHC_NUM(0.1, 5, '', 0.1) },
+  { name: 'auto_hold', selector: MEC_NUM(0, 3600, 's') },
+  { name: 'slot_hold_minutes', selector: MEC_NUM(0, 1440, 'min') },
+  { name: 'hide_below', selector: MEC_NUM(0, 500, 'W') },
+  { name: 'kw_decimals', selector: MEC_NUM(1, 2, '', 1) },
+  { name: 'extra_size', selector: MEC_SEL([{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large (text 2 px bigger)' }]) },
+  { name: 'max_scale', selector: MEC_NUM(1, 5, '', 0.5) },
+  { name: 'flow_min', selector: MEC_NUM(0, 500, 'W') },
+  { name: 'device_glow_max', selector: MEC_NUM(100, 20000, 'W', 100) },
+  { name: 'speed', selector: MEC_NUM(0.1, 5, '', 0.1) },
 ];
-const EHC_TAB_LABELS = EHC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
-const EHC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
-const EHC_EDITOR_DEFAULTS = {
+const MEC_TAB_LABELS = MEC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
+const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
+const MEC_EDITOR_DEFAULTS = {
   phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', max_scale: 3, fuse_rating: 100, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
-  unknown: false, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
+  unknown: false, subdevice_display: 'always', subdevice_other: true, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
-const EHC_EDITOR_LABELS = {
+const MEC_EDITOR_LABELS = {
   title: 'Title', grid: 'Grid power sensor (W)', grid_invert: 'Grid sensor is + for export', grid_history: 'Clicking the pylon shows import / export history', grid_extra: 'Extra reading (optional sensor)', battery_extra: 'Extra reading (optional sensor)', solar_extra: 'Extra reading (optional sensor)', house_extra: 'Extra reading on the house (optional sensor)', extra_size: 'Size of the extra readings', max_scale: 'Maximum enlargement on wide cards (1 = never enlarge)', kw_decimals: 'Decimal places for readings of 1 kW or more (1 or 2)', fuse_rating: 'Incoming fuse rating',
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
@@ -2473,32 +2835,33 @@ const EHC_EDITOR_LABELS = {
   grouping: 'Group loads (by area or label)', group_by: 'Group by', group_labels: 'Only use these labels (optional)', group_expand: 'Show a group\'s members as',
   group_timeout: 'Close an opened group after (0 = never)', group_ungrouped: 'Loads with no group', group_min: 'Smallest group',
   exclude_words: 'Leave out devices with these words in their name (separate with commas)',
-  source_grid: 'Fed from grid directly - e.g. EV charger', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)',
-  unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
+  source_grid: 'Fed from grid directly - e.g. EV charger', always_show: 'Always show (never auto-hide)', extra: 'Extra reading (optional sensor, e.g. the car\'s charge %)', color: 'Colour (hex, optional)', parent: 'Parent device (nest under another meter)',
+  unknown: 'Show an "Unknown" load (house load the devices do not account for)', unknown_name: 'Unknown load name (optional)', subdevice_display: 'Sub-devices display', subdevice_other: 'Show unmeasured remainder as "Other" under parent devices', label_unknown: '"Unknown" label', label_low_demand: '"Low demand" label (groups)',
 };
-const EHC_DEVICE_SCHEMA = [
+const mecDeviceSchema = (parentOpts) => [
+  { name: 'parent', selector: MEC_SEL(parentOpts) },
   { type: 'grid', name: '', schema: [{ name: 'name', selector: { text: {} } }, { name: 'icon', selector: { icon: {} } }] },
   { type: 'grid', name: '', schema: [{ name: 'source_grid', selector: { boolean: {} } }, { name: 'always_show', selector: { boolean: {} } }] },
-  { name: 'extra', selector: EHC_ENT },
+  { name: 'extra', selector: MEC_ENT },
   { name: 'color', selector: { text: {} } },
 ];
-const ehcDevToForm = (d) => {
+const mecDevToForm = (d) => {
   d = typeof d === 'string' ? { entity: d } : d || {};
   const { source, enabled, ...rest } = d;
-  return { ...rest, source_grid: source === 'grid' };
+  return { parent: '', ...rest, source_grid: source === 'grid' };
 };
-const ehcFormToDev = (f) => {
+const mecFormToDev = (f) => {
   const { source_grid, ...rest } = f;
   const o = {};
   Object.entries(rest).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '' && v !== false) o[k] = v;
   });
-  if (source_grid) o.source = 'grid';
+  if (source_grid && !o.parent) o.source = 'grid';
   return o;
 };
-const ehcEntId = (d) => (typeof d === 'string' ? d : d && d.entity);
+const mecEntId = (d) => (typeof d === 'string' ? d : d && d.entity);
 
-class EnergyHubCardEditor extends HTMLElement {
+class MultiEnergyCardEditor extends HTMLElement {
   constructor() {
     super();
     this._root = this.attachShadow({ mode: 'open' });
@@ -2524,10 +2887,10 @@ class EnergyHubCardEditor extends HTMLElement {
     this._preview();
   }
 
-  _label = (s) => EHC_EDITOR_LABELS[s.name] || s.title || s.name;
+  _label = (s) => MEC_EDITOR_LABELS[s.name] || s.title || s.name;
 
   _schemaFor(name) {
-    return { power: EHC_TAB_POWER, devices: EHC_TAB_DEVICES, groups: ehcTabGroups(!!this._cfg.grouping), display: EHC_TAB_DISPLAY, labels: EHC_TAB_LABELS }[name];
+    return { power: MEC_TAB_POWER, devices: MEC_TAB_DEVICES, groups: mecTabGroups(!!this._cfg.grouping), display: MEC_TAB_DISPLAY, labels: MEC_TAB_LABELS }[name];
   }
 
   _build() {
@@ -2544,13 +2907,25 @@ class EnergyHubCardEditor extends HTMLElement {
         .hint{color:var(--secondary-text-color);font-size:.85em;margin:2px 0 6px}
         .flt{box-sizing:border-box;width:100%;margin:6px 0;padding:6px 8px;font:inherit;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#555);border-radius:8px}
         .dl{max-height:560px;overflow:auto}
-        .dv{border-top:1px solid var(--divider-color,#333);padding:4px 0}
-        .dh{display:flex;align-items:center;gap:10px;padding:4px 0;cursor:pointer}
+        .root-drop{display:none;margin:4px 0 6px;padding:8px 10px;border:2px dashed var(--divider-color,#666);border-radius:8px;text-align:center;font-size:.85em;color:var(--secondary-text-color);transition:border-color .15s,background .15s,color .15s}
+        .root-drop.show{display:block}
+        .root-drop.over{border-color:var(--primary-color,#4e8cff);background:rgba(78,140,255,.12);color:var(--primary-text-color)}
+        .dv{border-top:1px solid var(--divider-color,#333);padding:4px 0;border-radius:6px;transition:background .12s,outline-color .12s}
+        .dv.subrow{border-left:2px solid var(--divider-color,#444);padding-left:8px}
+        .dv.dragging{opacity:.45}
+        .dv.drag-over{background:rgba(78,140,255,.14);outline:2px dashed var(--primary-color,#4e8cff);outline-offset:-2px}
+        .dv.drag-bad{background:rgba(255,60,60,.12);outline:2px dashed #ff5252;outline-offset:-2px}
+        .dh{display:flex;align-items:center;gap:8px;padding:4px 4px;cursor:pointer}
+        .dh .grip{flex:none;cursor:grab;color:var(--secondary-text-color);font-size:1.1em;line-height:1;user-select:none;padding:2px 2px;opacity:.7}
+        .dh .grip:hover{opacity:1;color:var(--primary-text-color)}
+        .dh .br{flex:none;color:var(--secondary-text-color);font-size:.9em;user-select:none;opacity:.75}
         .dh input{flex:none;width:18px;height:18px}
         .dh .t{min-width:0;flex:1}.dh .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .dh .i{color:var(--secondary-text-color);font-size:.8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .dh .unnest{flex:none;font:inherit;font-size:.8em;cursor:pointer;background:transparent;color:var(--secondary-text-color);border:1px solid var(--divider-color,#555);border-radius:6px;padding:2px 6px}
+        .dh .unnest:hover{color:var(--primary-text-color);border-color:var(--primary-color,#4e8cff)}
         .dv.off .n{opacity:.55;text-decoration:line-through}
-        .dv details{margin:2px 0 6px 28px}
+        .dv details{margin:2px 0 6px 32px}
         .dv summary{cursor:pointer;color:var(--secondary-text-color);font-size:.9em;padding:2px 0}
         .chip{display:inline-block;border:1px solid var(--divider-color,#555);border-radius:12px;padding:1px 10px;font-size:.85em;margin:2px 4px 2px 0}
       </style>
@@ -2558,9 +2933,10 @@ class EnergyHubCardEditor extends HTMLElement {
       <div class="pane" data-p="power"><div class="f"></div></div>
       <div class="pane" data-p="devices">
         <div class="f"></div>
-        <div class="hint">Every power sensor the card can use. Tick a sensor to show it on the dashboard and set how it behaves; untick it to leave it out. With Auto-discover on, sensors are shown unless you untick them. Unticked sensors are not counted in the "Unknown" load.</div>
+        <div class="hint">Every power sensor the card can use. Tick a sensor to show it, or drag a device onto another device to nest it underneath (e.g. sub-meters under a main meter). You can also set the Parent device inside Options.</div>
         <div class="exw"></div>
         <input class="flt" type="search" placeholder="Filter">
+        <div class="root-drop">Drop here to move back to top level</div>
         <div class="dl"></div>
         <h4>Add a sensor that is not listed</h4>
         <div class="add"></div>
@@ -2574,7 +2950,7 @@ class EnergyHubCardEditor extends HTMLElement {
       <div class="pane" data-p="labels"><div class="hint">Leave blank to use the Home Assistant language.</div><div class="f"></div></div>
       <div class="hint" style="margin-top:14px">Advanced options (<code>exclude</code> text patterns, <code>group_labels</code>, ...) can also be set in the YAML editor.</div>`;
     const bar = this._root.querySelector('.tabs');
-    EHC_TABS.forEach(([id, label]) => {
+    MEC_TABS.forEach(([id, label]) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'tab';
@@ -2594,6 +2970,21 @@ class EnergyHubCardEditor extends HTMLElement {
     this._exForm.addEventListener('value-changed', (e) => this._setWords(e.detail.value && e.detail.value.exclude_words));
     this._root.querySelector('.exw').appendChild(this._exForm);
     this._dl = this._root.querySelector('.dl');
+    this._rootDrop = this._root.querySelector('.root-drop');
+    this._rootDrop.addEventListener('dragover', (e) => {
+      if (!this._dragId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      this._rootDrop.classList.add('over');
+    });
+    this._rootDrop.addEventListener('dragleave', () => this._rootDrop.classList.remove('over'));
+    this._rootDrop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      this._rootDrop.classList.remove('over', 'show');
+      const id = this._dragId || e.dataTransfer.getData('text/plain');
+      this._dragId = null;
+      if (id) this._setParent(id, '');
+    });
     this._root.querySelector('.flt').addEventListener('input', () => this._devices_render());
     this._addForm = document.createElement('ha-form');
     this._addForm.schema = [{ name: 'entity', selector: { entity: {} } }];
@@ -2655,10 +3046,10 @@ class EnergyHubCardEditor extends HTMLElement {
   }
 
   _sync() {
-    const data = { ...EHC_EDITOR_DEFAULTS, ...this._cfg };
+    const data = { ...MEC_EDITOR_DEFAULTS, ...this._cfg };
     if (Array.isArray(data.column_order)) data.column_order = data.column_order.join(',');
     if (typeof data.grid_current === 'string') data.grid_current = [data.grid_current];
-    EHC_LABEL_KEYS.forEach((k) => (data['label_' + k] = (this._cfg.labels || {})[k] || ''));
+    MEC_LABEL_KEYS.forEach((k) => (data['label_' + k] = (this._cfg.labels || {})[k] || ''));
     [2, 3].forEach((n) => {
       const b = (Array.isArray(this._cfg.batteries) && this._cfg.batteries[n - 2]) || {};
       data[`b${n}_name`] = b.name || '';
@@ -2672,7 +3063,7 @@ class EnergyHubCardEditor extends HTMLElement {
     this._data = data;
     Object.values(this._forms).forEach((f) => (f.data = data));
     const on = !!this._cfg.grouping;
-    if (this._forms.groups && this._gOn !== on) this._forms.groups.schema = ehcTabGroups(on);
+    if (this._forms.groups && this._gOn !== on) this._forms.groups.schema = mecTabGroups(on);
     this._gOn = on;
     const w = this._words();
     if (this._exForm && w.join(',') !== this._typed) {
@@ -2694,9 +3085,9 @@ class EnergyHubCardEditor extends HTMLElement {
     const by = new Map();
     let none = 0;
     this._model()
-      .filter((r) => r.on && !(r.d && typeof r.d === 'object' && r.d.source === 'grid'))
+      .filter((r) => r.on && !(r.d && typeof r.d === 'object' && (r.d.source === 'grid' || r.d.parent)))
       .forEach((r) => {
-        const g = ehcGroupOf(this._hass, r.id, cfg);
+        const g = mecGroupOf(this._hass, r.id, cfg);
         if (!g) none++;
         else by.set(g.key, { name: g.name, n: (by.get(g.key) ? by.get(g.key).n : 0) + 1 });
       });
@@ -2725,12 +3116,12 @@ class EnergyHubCardEditor extends HTMLElement {
     const cfg = this._cfg;
     const st = (this._hass && this._hass.states) || {};
     const auto = !!cfg.auto_discover;
-    const main = new Set([cfg.grid, cfg.solar, cfg.house_extra, cfg.grid_extra, cfg.solar_extra, cfg.battery_extra, ...(Array.isArray(cfg.batteries) ? cfg.batteries.map((b) => b && b.extra) : []), ...ehcSbList(cfg), cfg.battery, cfg.battery_charge, cfg.battery_discharge, cfg.battery_soc].filter(Boolean));
+    const main = new Set([cfg.grid, cfg.solar, cfg.house_extra, cfg.grid_extra, cfg.solar_extra, cfg.battery_extra, ...(Array.isArray(cfg.batteries) ? cfg.batteries.map((b) => b && b.extra) : []), ...mecSbList(cfg), cfg.battery, cfg.battery_charge, cfg.battery_discharge, cfg.battery_soc].filter(Boolean));
     (Array.isArray(cfg.batteries) ? cfg.batteries : []).forEach((b) => b && [b.charge, b.discharge, b.soc].forEach((x) => x && main.add(x)));
     const ex = this._excl().map((x) => x.toLowerCase());
     const entries = new Map();
     this._devices().forEach((d) => {
-      const id = ehcEntId(d);
+      const id = mecEntId(d);
       if (id && !entries.has(id)) entries.set(id, d);
     });
     const ids = new Set(entries.keys());
@@ -2750,44 +3141,116 @@ class EnergyHubCardEditor extends HTMLElement {
     return rows;
   }
 
+  // Check whether childId can be nested under parentId without creating a cycle
+  _canNest(childId, parentId, model) {
+    if (!childId || !parentId || childId === parentId) return false;
+    const all = model || this._model();
+    const byId = new Map(all.map((r) => [r.id, r]));
+    if (!byId.has(parentId)) return false;
+    const seen = new Set([childId]);
+    let cur = parentId;
+    while (cur) {
+      if (seen.has(cur)) return false;
+      seen.add(cur);
+      const r = byId.get(cur);
+      cur = r && r.d && typeof r.d === 'object' ? r.d.parent : null;
+    }
+    return true;
+  }
+
+  _parentOptionsFor(id, all) {
+    const opts = [{ value: '', label: '— None (top level) —' }];
+    all.forEach((r) => {
+      if (!r.on || r.id === id) return;
+      if (!this._canNest(id, r.id, all)) return;
+      const lbl = (r.d && typeof r.d === 'object' && r.d.name) || r.name;
+      opts.push({ value: r.id, label: lbl !== r.id ? `${lbl} (${r.id})` : r.id });
+    });
+    return opts;
+  }
+
   _devices_render() {
     if (!this._dl) return;
     const q = (this._root.querySelector('.flt').value || '').toLowerCase();
     const all = this._model();
-    const rows = all.filter((r) => !q || r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+    const byId = new Map(all.map((r) => [r.id, r]));
+    const dispName = (r) => (r.d && typeof r.d === 'object' && r.d.name) || r.name;
+    // Resolve valid parent links for tree display
+    const parentOf = new Map();
+    const kidsOf = new Map();
+    all.forEach((r) => {
+      const p = r.d && typeof r.d === 'object' ? r.d.parent : '';
+      if (p && byId.has(p) && this._canNest(r.id, p, all)) {
+        parentOf.set(r.id, p);
+        if (!kidsOf.has(p)) kidsOf.set(p, []);
+        kidsOf.get(p).push(r);
+      }
+    });
+    let ordered;
+    if (q) {
+      ordered = all
+        .filter((r) => r.id.toLowerCase().includes(q) || dispName(r).toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
+        .map((r) => ({ ...r, depth: 0, parent: parentOf.get(r.id) || '', parentName: parentOf.get(r.id) ? dispName(byId.get(parentOf.get(r.id))) : '' }));
+    } else {
+      ordered = [];
+      const visit = (r, depth) => {
+        const p = parentOf.get(r.id) || '';
+        ordered.push({ ...r, depth, parent: p, parentName: p ? dispName(byId.get(p)) : '' });
+        (kidsOf.get(r.id) || []).forEach((ch) => visit(ch, depth + 1));
+      };
+      all.filter((r) => !parentOf.has(r.id)).forEach((r) => visit(r, 0));
+    }
     if (this._badge) this._badge.textContent = all.filter((r) => r.on).length;
-    // rebuild only when the list or a tick changes, so typing in an option is never interrupted
-    const sig = rows.map((r) => r.id + (r.on ? '+' : '-') + (r.viaPattern ? 'p' : '')).join(',') + '|' + !!this._cfg.auto_discover;
+    // rebuild only when the list, ticks, or nesting hierarchy change, so typing in an option is never interrupted
+    const sig = ordered.map((r) => r.id + (r.on ? '+' : '-') + (r.viaPattern ? 'p' : '') + '>' + r.parent + '@' + r.depth).join(',') + '|' + !!this._cfg.auto_discover + '|' + (q ? 'q' : '');
     if (sig !== this._devSig) {
       this._devSig = sig;
       this._dl.textContent = '';
       this._rows = [];
-      if (!rows.length) {
+      if (!ordered.length) {
         const e = document.createElement('div');
         e.className = 'hint';
         e.textContent = all.length ? 'No match.' : 'No power sensors found.';
         this._dl.appendChild(e);
       }
-      rows.slice(0, 300).forEach((r) => this._dl.appendChild(this._makeRow(r)));
-      if (rows.length > 300) {
+      ordered.slice(0, 300).forEach((r) => this._dl.appendChild(this._makeRow(r, all)));
+      if (ordered.length > 300) {
         const e = document.createElement('div');
         e.className = 'hint';
-        e.textContent = `Showing 300 of ${rows.length}. Use the filter.`;
+        e.textContent = `Showing 300 of ${ordered.length}. Use the filter.`;
         this._dl.appendChild(e);
       }
     }
-    const byId = new Map(all.map((r) => [r.id, r]));
     this._rows.forEach((row) => {
       const r = byId.get(row.id);
-      if (row.form && r) row.form.data = { entity: row.id, ...ehcDevToForm(r.d) };
+      if (row.form && r) {
+        row.form.schema = mecDeviceSchema(this._parentOptionsFor(row.id, all));
+        row.form.data = { entity: row.id, ...mecDevToForm(r.d) };
+      }
     });
   }
 
-  _makeRow(r) {
+  _makeRow(r, all) {
     const el = document.createElement('div');
-    el.className = 'dv' + (r.on ? '' : ' off');
+    el.className = 'dv' + (r.on ? '' : ' off') + (r.depth > 0 ? ' subrow' : '');
+    if (r.depth > 0) el.style.marginLeft = Math.min(r.depth, 5) * 22 + 'px';
     const head = document.createElement('label');
     head.className = 'dh';
+    if (!r.viaPattern) {
+      head.draggable = true;
+      const grip = document.createElement('span');
+      grip.className = 'grip';
+      grip.textContent = '⠿';
+      grip.title = 'Drag onto another device to nest underneath it';
+      grip.addEventListener('click', (e) => e.preventDefault());
+      head.appendChild(grip);
+    }
+    if (r.depth > 0) {
+      const br = document.createElement('span');
+      br.className = 'br';
+      br.textContent = '↳';
+      head.appendChild(br);
+    }
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = r.on;
@@ -2796,9 +3259,64 @@ class EnergyHubCardEditor extends HTMLElement {
     t.className = 't';
     t.innerHTML = '<div class="n"></div><div class="i"></div>';
     t.querySelector('.n').textContent = (r.d && typeof r.d === 'object' && r.d.name) || r.name;
-    t.querySelector('.i').textContent = r.id + (r.viaPattern ? ` · excluded by "${r.pat}" in YAML` : '');
+    t.querySelector('.i').textContent = r.id + (r.parentName ? ` · ↳ ${r.parentName}` : '') + (r.viaPattern ? ` · excluded by "${r.pat}" in YAML` : '');
     head.append(cb, t);
+    if (r.parent) {
+      const un = document.createElement('button');
+      un.type = 'button';
+      un.className = 'unnest';
+      un.textContent = '↑';
+      un.title = 'Move back to top level';
+      un.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._setParent(r.id, '');
+      });
+      head.appendChild(un);
+    }
     cb.addEventListener('change', () => this._setInclude(r.id, cb.checked));
+    // Drag-and-drop to nest one device under another
+    if (!r.viaPattern) {
+      head.addEventListener('dragstart', (e) => {
+        this._dragId = r.id;
+        el.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', r.id);
+        }
+        if (this._rootDrop && r.parent) this._rootDrop.classList.add('show');
+      });
+      head.addEventListener('dragend', () => {
+        this._dragId = null;
+        el.classList.remove('dragging');
+        this._dl.querySelectorAll('.drag-over,.drag-bad').forEach((n) => n.classList.remove('drag-over', 'drag-bad'));
+        if (this._rootDrop) this._rootDrop.classList.remove('show', 'over');
+      });
+      el.addEventListener('dragover', (e) => {
+        const src = this._dragId;
+        if (!src || src === r.id) return;
+        const ok = this._canNest(src, r.id);
+        if (ok) {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        }
+        el.classList.toggle('drag-over', ok);
+        el.classList.toggle('drag-bad', !ok);
+      });
+      el.addEventListener('dragleave', (e) => {
+        if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over', 'drag-bad');
+      });
+      el.addEventListener('drop', (e) => {
+        el.classList.remove('drag-over', 'drag-bad');
+        const src = this._dragId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+        this._dragId = null;
+        if (this._rootDrop) this._rootDrop.classList.remove('show', 'over');
+        if (src && src !== r.id && this._canNest(src, r.id)) {
+          e.preventDefault();
+          this._setParent(src, r.id);
+        }
+      });
+    }
     el.appendChild(head);
     const row = { id: r.id, form: null };
     if (r.on) {
@@ -2810,14 +3328,15 @@ class EnergyHubCardEditor extends HTMLElement {
       const build = () => {
         if (row.form) return;
         const form = document.createElement('ha-form');
-        form.schema = EHC_DEVICE_SCHEMA;
+        const latest = this._model();
+        form.schema = mecDeviceSchema(this._parentOptionsFor(r.id, latest));
         form.computeLabel = this._label;
         form.hass = this._hass;
         form.addEventListener('value-changed', (e) => this._setOptions(r.id, e.detail.value));
         det.appendChild(form);
         row.form = form;
-        const cur = this._model().find((x) => x.id === r.id);
-        form.data = { entity: r.id, ...ehcDevToForm(cur && cur.d) };
+        const cur = latest.find((x) => x.id === r.id);
+        form.data = { entity: r.id, ...mecDevToForm(cur && cur.d) };
       };
       det.addEventListener('toggle', () => det.open && build());
       // every device's options start collapsed; a dot after the word shows that the device has custom settings
@@ -2826,6 +3345,46 @@ class EnergyHubCardEditor extends HTMLElement {
     }
     this._rows.push(row);
     return el;
+  }
+
+  // Nest `childId` under `parentId` (or pass '' to move back to top level)
+  _setParent(childId, parentId) {
+    if (parentId && !this._canNest(childId, parentId)) return;
+    const auto = !!this._cfg.auto_discover;
+    const devs = this._devices().slice();
+    let ex = this._excl();
+    const ensureEnabled = (id) => {
+      ex = ex.filter((x) => x.toLowerCase() !== id.toLowerCase());
+      const idx = devs.findIndex((d) => mecEntId(d) === id);
+      if (idx >= 0) {
+        if (typeof devs[idx] === 'object' && devs[idx].enabled === false) {
+          const { enabled, ...rest } = devs[idx];
+          devs[idx] = Object.keys(rest).length === 1 ? id : rest;
+        }
+      } else if (!auto) {
+        devs.push(id);
+      }
+    };
+    if (parentId) {
+      ensureEnabled(parentId);
+      ex = ex.filter((x) => x.toLowerCase() !== childId.toLowerCase());
+      const ci = devs.findIndex((d) => mecEntId(d) === childId);
+      const base = ci >= 0 ? (typeof devs[ci] === 'object' ? { ...devs[ci] } : { entity: childId }) : { entity: childId };
+      delete base.enabled;
+      delete base.source;
+      base.parent = parentId;
+      if (ci >= 0) devs[ci] = base;
+      else devs.push(base);
+    } else {
+      const ci = devs.findIndex((d) => mecEntId(d) === childId);
+      if (ci >= 0 && typeof devs[ci] === 'object') {
+        const { parent, ...rest } = devs[ci];
+        const plain = Object.keys(rest).length === 1;
+        if (plain && auto) devs.splice(ci, 1);
+        else devs[ci] = plain ? childId : rest;
+      }
+    }
+    this._commit(devs, ex);
   }
 
   _commit(devs, ex) {
@@ -2841,7 +3400,7 @@ class EnergyHubCardEditor extends HTMLElement {
   _setInclude(id, on, add) {
     const auto = !!this._cfg.auto_discover;
     const devs = this._devices().slice();
-    const i = devs.findIndex((d) => ehcEntId(d) === id);
+    const i = devs.findIndex((d) => mecEntId(d) === id);
     let ex = this._excl().filter((x) => x.toLowerCase() !== id.toLowerCase());
     if (on) {
       if (i >= 0) {
@@ -2863,8 +3422,8 @@ class EnergyHubCardEditor extends HTMLElement {
   _setOptions(id, value) {
     const auto = !!this._cfg.auto_discover;
     const devs = this._devices().slice();
-    const i = devs.findIndex((d) => ehcEntId(d) === id);
-    const o = ehcFormToDev({ ...value, entity: id });
+    const i = devs.findIndex((d) => mecEntId(d) === id);
+    const o = mecFormToDev({ ...value, entity: id });
     const plain = Object.keys(o).length === 1;
     if (plain && auto) {
       if (i >= 0) devs.splice(i, 1);
@@ -2883,7 +3442,7 @@ class EnergyHubCardEditor extends HTMLElement {
     walk(this._schemaFor(name));
     keys.filter((k) => !/^b[23]_/.test(k)).forEach((k) => {
       const v = value[k];
-      const dflt = EHC_EDITOR_DEFAULTS[k];
+      const dflt = MEC_EDITOR_DEFAULTS[k];
       if (v === undefined || v === null || v === '' || (k === 'column_order' && v === 'auto')) delete out[k];
       else if (v === dflt && !(k in this._cfg)) delete out[k]; // don't write untouched defaults
       else out[k] = v;
@@ -2909,13 +3468,13 @@ class EnergyHubCardEditor extends HTMLElement {
     }
     if (name === 'labels') {
       const labels = {};
-      EHC_LABEL_KEYS.forEach((k) => {
+      MEC_LABEL_KEYS.forEach((k) => {
         const v = value['label_' + k];
         if (v) labels[k] = v;
       });
       delete out.labels;
       if (Object.keys(labels).length) out.labels = labels;
-      EHC_LABEL_KEYS.forEach((k) => delete out['label_' + k]);
+      MEC_LABEL_KEYS.forEach((k) => delete out['label_' + k]);
     }
     this._emit(out);
   }
@@ -2927,12 +3486,12 @@ class EnergyHubCardEditor extends HTMLElement {
     this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
   }
 }
-customElements.define('energy-hub-card-editor', EnergyHubCardEditor);
+customElements.define('multi-energy-card-editor', MultiEnergyCardEditor);
 
-customElements.define('energy-hub-card', EnergyHubCard);
+customElements.define('multi-energy-card', MultiEnergyCard);
 window.customCards = window.customCards || [];
 window.customCards.push({
-  type: 'energy-hub-card',
-  name: 'Energy Hub',
+  type: 'multi-energy-card',
+  name: 'Multi Energy Card',
   description: 'Hub-and-spoke power flow with rings of loads, animated pulses scaled to power, and grid-fed loads.',
 });
