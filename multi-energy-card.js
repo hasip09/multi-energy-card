@@ -232,7 +232,7 @@ const mecIsVirtualPanel = (id) => typeof id === 'string' && id.startsWith('panel
 // direct solar -> battery sensors: battery 1's `solar_battery` plus one optional `solar_battery` on each of `batteries:` 2 and 3
 const mecSbList = (c) => [c.solar_battery, ...(Array.isArray(c.batteries) ? c.batteries.slice(0, 2).map((b) => b && b.solar_battery) : [])].filter(Boolean);
 const mecHasInverter = (c) => !!(c && (c.inverter || c.inverter_power));
-const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, mecHasInverter(c), c.fit_screen !== false, Number(c.max_height) || 0, String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
+const c0 = (c) => [c.battery_scale, !!c.solar, mecSbList(c).length, mecHasInverter(c), c.layout_mode || 'radial', c.fit_screen !== false, Number(c.max_height) || 0, String(c.column_order || ''), c.house_position, c.subdevice_display || 'always', c.subdevice_other !== false].join(','); // config that changes the geometry
 // Left column order, top to bottom. `column_order` takes a list or a comma-separated string of solar, battery, grid;
 // parts that are not configured are skipped and missing ones are appended in the default order.
 const mecColumnOrder = (c, hasSolar, hasBat, hasSB) => {
@@ -642,6 +642,7 @@ class MultiEnergyCard extends HTMLElement {
       inverter_limit: 11000, // W: maximum inverter / battery output; the battery outline is fully red at this discharge
       phases: 1, // 1 or 3: without grid_current, amps = grid W / (grid_voltage x phases)
       battery_scale: 'large', // tiny | small | medium | large
+      layout_mode: 'radial', // radial | horizontal (widescreen left-to-right tree)
       house_position: 'grid', // grid: house level with the pylon | auto: placed so the card is as short as possible
       slot_hold_minutes: 30, // minutes a ring device keeps its position after it goes idle
       fuse_rating: 100, // A: incoming main fuse; the pylon changes colour at 30 / 60 / 75 / 85 % of this
@@ -1422,15 +1423,80 @@ class MultiEnergyCard extends HTMLElement {
     let R2 = R1 + D + 40 * u;
     const rad = (d) => (d * Math.PI) / 180;
     const subAlways = (this._c && this._c.subdevice_display ? this._c.subdevice_display : 'always') === 'always';
+    const isHoriz = (this._c && this._c.layout_mode) === 'horizontal';
     const visKidsOf = (dev) => (dev && dev.hasChildren ? (dev.children || []).filter((k) => k.vis || k.always_show) : []);
-    const hasRingSubs = subAlways && ring.some((d) => visKidsOf(d).length > 0);
+    const hasRingSubs = !isHoriz && subAlways && ring.some((d) => visKidsOf(d).length > 0);
 
     const items = [];
     const trunks = [];
     const subItems = [];
     let dropped = 0;
 
-    if (hasRingSubs) {
+    if (isHoriz) {
+      // Horizontal (widescreen) left-to-right tree layout for House loads and their nested panels/sub-devices
+      const hSubD = (depth, isPanel) => Math.max(46 * u, D * (depth === 0 ? 1 : isPanel ? 0.84 : depth === 1 ? 0.78 : 0.72));
+      const hBoxW = (sz, isPanel) => (isPanel ? sz * 1.12 : sz);
+      const hBoxH = (sz, isPanel) => (isPanel ? sz * 1.06 : sz);
+      const rowGap = 10 * u;
+      const colGap = 58 * u;
+      const kidsOfH = (dev) => (subAlways ? visKidsOf(dev) : []);
+      const treeH = (dev, depth) => {
+        if (!dev) return D;
+        const sz = hSubD(depth, !!dev.isPanel);
+        const ownH = hBoxH(sz, !!dev.isPanel);
+        const kids = kidsOfH(dev);
+        if (!kids.length) return ownH;
+        const sumH = kids.reduce((a, k) => a + treeH(k, depth + 1), 0) + (kids.length - 1) * rowGap;
+        return Math.max(ownH, sumH);
+      };
+      const activeRing = ring.filter(Boolean);
+      if (activeRing.length) {
+        const heights = activeRing.map((d) => treeH(d, 0));
+        const totH = heights.reduce((a, b) => a + b, 0) + (activeRing.length - 1) * rowGap;
+        let curY = -totH / 2;
+        const placeRight = (parNode, dev, depth, y0, slotH) => {
+          const kids = kidsOfH(dev);
+          if (!kids.length) return;
+          const parHalfW = hBoxW(parNode.D, !!(parNode.dev && parNode.dev.isPanel)) / 2;
+          const maxKidHalfW = Math.max(...kids.map((k) => hBoxW(hSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
+          const nextX = parNode.x + parHalfW + colGap + maxKidHalfW;
+          const khs = kids.map((k) => treeH(k, depth));
+          const kTotH = khs.reduce((a, b) => a + b, 0) + (kids.length - 1) * rowGap;
+          let cy = y0 + (slotH - kTotH) / 2;
+          kids.forEach((kd, idx) => {
+            const Dc = hSubD(depth, !!kd.isPanel);
+            const hSlot = khs[idx];
+            const node = {
+              dev: kd,
+              par: parNode,
+              D: Dc,
+              r: hBoxW(Dc, !!kd.isPanel) / 2,
+              hr2: hBoxH(Dc, !!kd.isPanel) / 2,
+              x: nextX,
+              y: cy + hSlot / 2,
+              depth,
+              fromGrid: false,
+              horiz: 1,
+            };
+            subItems.push(node);
+            placeRight(node, kd, depth + 1, cy, hSlot);
+            cy += hSlot + rowGap;
+          });
+        };
+        activeRing.forEach((dev, idx) => {
+          const hSlot = heights[idx];
+          const cy = curY + hSlot / 2;
+          const cx = hr + colGap + hBoxW(D, !!dev.isPanel) / 2;
+          const it = {
+            dev, R: Math.hypot(cx, cy), D, r: hBoxW(D, !!dev.isPanel) / 2, hr2: hBoxH(D, !!dev.isPanel) / 2,
+            ux: 1, uy: 0, x: cx, y: cy, horiz: 1,
+          };
+          items.push(it);
+          placeRight(it, dev, 1, curY, hSlot);
+          curY += hSlot + rowGap;
+        });
+      }
+    } else if (hasRingSubs) {
       // Disjoint-wedge radial tree layout: every top-level ring device owns an exclusive polar wedge
       // around the hub, and all of its nested sub-devices stay strictly inside that wedge at outer radii,
       // so no wire can ever cross under another device or sibling sub-device.
@@ -1640,76 +1706,141 @@ class MultiEnergyCard extends HTMLElement {
         const invSubD = (depth, isPanel) => Math.max(46 * u, D * (isPanel ? 0.84 : depth === 1 ? 0.78 : 0.72));
         const boxW = (sz, isPanel) => (isPanel ? sz * 1.12 : sz);
         const boxH = (sz, isPanel) => (isPanel ? sz * 1.06 : sz);
-        const hGap = 16 * u;
-        const vGap = 28 * u;
-        const subTreeW = (dev, depth) => {
-          const sz = depth === 0 ? D : invSubD(depth, !!dev.isPanel);
-          const ownW = boxW(sz, !!dev.isPanel);
-          const kids = subAlways ? visKidsOf(dev) : [];
-          if (!kids.length) return ownW;
-          const kidsW = kids.reduce((a, k) => a + subTreeW(k, depth + 1), 0) + (kids.length - 1) * hGap;
-          return Math.max(ownW, kidsW);
-        };
-        const placeInvTree = (parRel, dev, dir, depth) => {
-          const kids = subAlways ? visKidsOf(dev) : [];
-          if (!kids.length) return [];
-          const widths = kids.map((k) => subTreeW(k, depth));
-          const totW = widths.reduce((a, b) => a + b, 0) + (kids.length - 1) * hGap;
-          const parHalfH = boxH(parRel.D, !!(parRel.dev && parRel.dev.isPanel)) / 2;
-          const maxKidHalfH = Math.max(...kids.map((k) => boxH(invSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
-          const nextY = parRel.ry + dir * (parHalfH + maxKidHalfH + vGap);
-          let curX = parRel.rx - totW / 2;
-          const out = [];
-          kids.forEach((kd, idx) => {
-            const Dc = invSubD(depth, !!kd.isPanel);
-            const bwK = boxW(Dc, !!kd.isPanel);
-            const wSlot = widths[idx];
-            const sn = {
-              dev: kd, par: parRel, D: Dc, r: bwK / 2,
-              rx: curX + wSlot / 2, ry: nextY,
-              depth, fromGrid: false, fromInv: true,
-            };
-            out.push(sn);
-            out.push(...placeInvTree(sn, kd, dir, depth + 1));
-            curX += wSlot + hGap;
+        if (isHoriz) {
+          // In widescreen horizontal mode, inverter branches sit above/below the inverter and expand horizontally LEFT
+          // (clear of Solar / Battery), keeping vertical height compact so the whole diagram scales up across the widescreen!
+          const rowGap = 10 * u;
+          const colGap = 44 * u;
+          const kidsOfI = (dev) => (subAlways ? visKidsOf(dev) : []);
+          const invTreeH = (dev, depth) => {
+            const sz = depth === 0 ? D : invSubD(depth, !!dev.isPanel);
+            const ownH = boxH(sz, !!dev.isPanel);
+            const kids = kidsOfI(dev);
+            if (!kids.length) return ownH;
+            const sumH = kids.reduce((a, k) => a + invTreeH(k, depth + 1), 0) + (kids.length - 1) * rowGap;
+            return Math.max(ownH, sumH);
+          };
+          const placeInvLeft = (parRel, dev, depth, y0, slotH) => {
+            const kids = kidsOfI(dev);
+            if (!kids.length) return [];
+            const parHalfW = boxW(parRel.D, !!(parRel.dev && parRel.dev.isPanel)) / 2;
+            const maxKidHalfW = Math.max(...kids.map((k) => boxW(invSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
+            const nextX = parRel.rx - parHalfW - colGap - maxKidHalfW;
+            const khs = kids.map((k) => invTreeH(k, depth));
+            const kTotH = khs.reduce((a, b) => a + b, 0) + (kids.length - 1) * rowGap;
+            let cy = y0 + (slotH - kTotH) / 2;
+            const out = [];
+            kids.forEach((kd, idx) => {
+              const Dc = invSubD(depth, !!kd.isPanel);
+              const hSlot = khs[idx];
+              const sn = {
+                dev: kd, par: parRel, D: Dc, r: boxW(Dc, !!kd.isPanel) / 2, hr2: boxH(Dc, !!kd.isPanel) / 2,
+                rx: nextX, ry: cy + hSlot / 2,
+                depth, fromGrid: false, fromInv: true, horiz: -1,
+              };
+              out.push(sn);
+              out.push(...placeInvLeft(sn, kd, depth + 1, cy, hSlot));
+              cy += hSlot + rowGap;
+            });
+            return out;
+          };
+          const topList = invPinned.filter((_, idx) => idx % 2 === 0);
+          const botList = invPinned.filter((_, idx) => idx % 2 === 1);
+          const colTopEdge = Math.min(hasSolar ? solT - 10 * u : pTopH, pTopH);
+          const colBotEdge = Math.max(hasBat ? (multi ? busB : by1 + batCap) : pBotH, pBotH);
+          let curTopY = Math.min(-ih / 2 - 34 * u, colTopEdge - 20 * u);
+          topList.forEach((dev) => {
+            const th = invTreeH(dev, 0);
+            const ry = curTopY - th / 2;
+            const root = { dev, dir: -1, D, r: boxW(D, !!dev.isPanel) / 2, hr2: boxH(D, !!dev.isPanel) / 2, rx: 0, ry };
+            const subs = placeInvLeft(root, dev, 1, curTopY - th, th);
+            relInv.push(root);
+            relInvSubs.push(...subs);
+            curTopY -= th + 18 * u;
           });
-          return out;
-        };
-        const topList = invPinned.filter((_, idx) => idx % 2 === 0);
-        const botList = invPinned.filter((_, idx) => idx % 2 === 1);
-        [[-1, topList], [1, botList]].forEach(([dir, arr]) => {
-          if (!arr.length) return;
-          const groups = arr.map((dev) => {
-            const rootH = boxH(D, !!dev.isPanel);
-            const y0 = dir * (ih / 2 + 34 * u + rootH / 2);
-            const root = { dev, dir, D, r: boxW(D, !!dev.isPanel) / 2, rx: 0, ry: y0 };
-            const subs = placeInvTree(root, dev, dir, 1);
-            const allN = [root, ...subs];
-            const minRx = Math.min(...allN.map((n) => n.rx - n.r));
-            const maxRx = Math.max(...allN.map((n) => n.rx + n.r));
-            return { root, subs, minRx, maxRx, w: maxRx - minRx };
+          let curBotY = Math.max(ih / 2 + 34 * u, colBotEdge + 20 * u);
+          botList.forEach((dev) => {
+            const th = invTreeH(dev, 0);
+            const ry = curBotY + th / 2;
+            const root = { dev, dir: 1, D, r: boxW(D, !!dev.isPanel) / 2, hr2: boxH(D, !!dev.isPanel) / 2, rx: 0, ry };
+            const subs = placeInvLeft(root, dev, 1, curBotY, th);
+            relInv.push(root);
+            relInvSubs.push(...subs);
+            curBotY += th + 18 * u;
           });
-          const gapX = 20 * u;
-          const totW = groups.reduce((a, g) => a + g.w, 0) + Math.max(0, groups.length - 1) * gapX;
-          let curX = -totW / 2;
-          groups.forEach((g) => {
-            const shiftX = arr.length === 1 ? 0 : curX - g.minRx;
-            g.root.rx += shiftX;
-            g.subs.forEach((s) => (s.rx += shiftX));
-            relInv.push(g.root);
-            relInvSubs.push(...g.subs);
-            curX += g.w + gapX;
+        } else {
+          const hGap = 16 * u;
+          const vGap = 28 * u;
+          const subTreeW = (dev, depth) => {
+            const sz = depth === 0 ? D : invSubD(depth, !!dev.isPanel);
+            const ownW = boxW(sz, !!dev.isPanel);
+            const kids = subAlways ? visKidsOf(dev) : [];
+            if (!kids.length) return ownW;
+            const kidsW = kids.reduce((a, k) => a + subTreeW(k, depth + 1), 0) + (kids.length - 1) * hGap;
+            return Math.max(ownW, kidsW);
+          };
+          const placeInvTree = (parRel, dev, dir, depth) => {
+            const kids = subAlways ? visKidsOf(dev) : [];
+            if (!kids.length) return [];
+            const widths = kids.map((k) => subTreeW(k, depth));
+            const totW = widths.reduce((a, b) => a + b, 0) + (kids.length - 1) * hGap;
+            const parHalfH = boxH(parRel.D, !!(parRel.dev && parRel.dev.isPanel)) / 2;
+            const maxKidHalfH = Math.max(...kids.map((k) => boxH(invSubD(depth, !!k.isPanel), !!k.isPanel) / 2));
+            const nextY = parRel.ry + dir * (parHalfH + maxKidHalfH + vGap);
+            let curX = parRel.rx - totW / 2;
+            const out = [];
+            kids.forEach((kd, idx) => {
+              const Dc = invSubD(depth, !!kd.isPanel);
+              const bwK = boxW(Dc, !!kd.isPanel);
+              const wSlot = widths[idx];
+              const sn = {
+                dev: kd, par: parRel, D: Dc, r: bwK / 2,
+                rx: curX + wSlot / 2, ry: nextY,
+                depth, fromGrid: false, fromInv: true,
+              };
+              out.push(sn);
+              out.push(...placeInvTree(sn, kd, dir, depth + 1));
+              curX += wSlot + hGap;
+            });
+            return out;
+          };
+          const topList = invPinned.filter((_, idx) => idx % 2 === 0);
+          const botList = invPinned.filter((_, idx) => idx % 2 === 1);
+          [[-1, topList], [1, botList]].forEach(([dir, arr]) => {
+            if (!arr.length) return;
+            const groups = arr.map((dev) => {
+              const rootH = boxH(D, !!dev.isPanel);
+              const y0 = dir * (ih / 2 + 34 * u + rootH / 2);
+              const root = { dev, dir, D, r: boxW(D, !!dev.isPanel) / 2, rx: 0, ry: y0 };
+              const subs = placeInvTree(root, dev, dir, 1);
+              const allN = [root, ...subs];
+              const minRx = Math.min(...allN.map((n) => n.rx - n.r));
+              const maxRx = Math.max(...allN.map((n) => n.rx + n.r));
+              return { root, subs, minRx, maxRx, w: maxRx - minRx };
+            });
+            const gapX = 20 * u;
+            const totW = groups.reduce((a, g) => a + g.w, 0) + Math.max(0, groups.length - 1) * gapX;
+            let curX = -totW / 2;
+            groups.forEach((g) => {
+              const shiftX = arr.length === 1 ? 0 : curX - g.minRx;
+              g.root.rx += shiftX;
+              g.subs.forEach((s) => (s.rx += shiftX));
+              relInv.push(g.root);
+              relInvSubs.push(...g.subs);
+              curX += g.w + gapX;
+            });
           });
-        });
+        }
       }
       const allRel = [...relInv, ...relInvSubs];
       const invHalfR = allRel.length ? Math.max(iw / 2, ...allRel.map((n) => n.rx + n.r)) : iw / 2;
-      const invHalfL = allRel.length ? Math.max(iw / 2, ...allRel.map((n) => -(n.rx - n.r))) : iw / 2;
+      // In horizontal mode the inverter branch sits cleanly ABOVE solar / BELOW battery, so xc stays close to the inverter!
+      const invHalfL = !isHoriz && allRel.length ? Math.max(iw / 2, ...allRel.map((n) => -(n.rx - n.r))) : iw / 2;
       const ix = Math.min(minLeft - 28 * u - invHalfR, -(hr + iw / 2 + 44 * u));
       inv = { x: ix, y: iy, w: iw, h: ih };
       const invL = ix - iw / 2;
       xc = Math.min(
-        ix - invHalfL - 44 * u - colHalfR,
+        ix - invHalfL - (isHoriz ? 52 : 44) * u - colHalfR,
         invL - 48 * u - colHalfR,
         invL - Math.abs(gy - iy) / tanW - pw / 2,
         hasBat ? invL - Math.abs(batAy - iy) / tanW - (multi ? Wb / 2 + 10 * u : bw / 2) : invL - 48 * u - colHalfR,
@@ -2019,7 +2150,13 @@ class MultiEnergyCard extends HTMLElement {
       return [cx + ux * t, cy + uy * t];
     };
     L.items.forEach((it) => {
-      if (it.fork) {
+      if (it.horiz) {
+        const x0 = sx + hr, y0 = sy;
+        const hw = ((it.D || D) * (it.dev.isPanel ? 1.12 : 1)) / 2;
+        const x1 = sx + it.x - hw, y1 = sy + it.y;
+        const mx = (x0 + x1) / 2;
+        this._addWire('d:' + it.dev.entity, `M${x0} ${y0} C${mx} ${y0} ${mx} ${y1} ${x1} ${y1}`);
+      } else if (it.fork) {
         // curved branch from the trunk's split point out to the node
         const S = [sx + it.fork.ux * it.fork.Rs, sy + it.fork.uy * it.fork.Rs];
         const C = [sx + it.x, sy + it.y];
@@ -2086,9 +2223,18 @@ class MultiEnergyCard extends HTMLElement {
       const cx = sx + s.x, cy = sy + s.y;
       const parSz = s.par.D || (s.par.r * 2);
       const parRect = !!(s.par.dev && s.par.dev.isPanel);
-      const [sx0, sy0] = edgePt(px, py, parSz, parRect, cx - px, cy - py);
-      const [ex0, ey0] = edgePt(cx, cy, s.D, !!s.dev.isPanel, px - cx, py - cy);
-      this._addWire('sub:' + s.dev.entity, `M${sx0} ${sy0} L${ex0} ${ey0}`);
+      if (s.horiz) {
+        const parHW = (parSz * (parRect ? 1.12 : 1)) / 2;
+        const chHW = (s.D * (s.dev.isPanel ? 1.12 : 1)) / 2;
+        const x0 = px + s.horiz * parHW, y0 = py;
+        const x1 = cx - s.horiz * chHW, y1 = cy;
+        const mx = (x0 + x1) / 2;
+        this._addWire('sub:' + s.dev.entity, `M${x0} ${y0} C${mx} ${y0} ${mx} ${y1} ${x1} ${y1}`);
+      } else {
+        const [sx0, sy0] = edgePt(px, py, parSz, parRect, cx - px, cy - py);
+        const [ex0, ey0] = edgePt(cx, cy, s.D, !!s.dev.isPanel, px - cx, py - cy);
+        this._addWire('sub:' + s.dev.entity, `M${sx0} ${sy0} L${ex0} ${ey0}`);
+      }
     });
     L.pins.forEach((p) => {
       const exp = subMode !== 'always' && p.dev.hasChildren;
@@ -3225,6 +3371,13 @@ const mecTabGroups = (on) =>
   ].map((f, i) => (i && !on ? { ...f, disabled: true } : f));
 const MEC_TAB_DISPLAY = [
   { name: 'title', selector: { text: {} } },
+  {
+    name: 'layout_mode',
+    selector: MEC_SEL([
+      { value: 'radial', label: 'Radial (classic ring)' },
+      { value: 'horizontal', label: 'Horizontal (widescreen tree)' },
+    ]),
+  },
   { name: 'house_position', selector: MEC_SEL([{ value: 'grid', label: 'Level with the grid pylon' }, { value: 'auto', label: 'Automatic (shortest card)' }]) },
   {
     name: 'column_order',
@@ -3248,7 +3401,7 @@ const MEC_TAB_DISPLAY = [
 const MEC_TAB_LABELS = MEC_LABEL_KEYS.map((k) => ({ name: 'label_' + k, selector: { text: {} } }));
 const MEC_TABS = [['power', 'Power'], ['devices', 'Devices'], ['groups', 'Groups'], ['display', 'Display'], ['labels', 'Labels']];
 const MEC_EDITOR_DEFAULTS = {
-  phases: 1, battery_scale: 'large', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', fit_screen: true, max_height: 0, max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
+  phases: 1, battery_scale: 'large', layout_mode: 'radial', house_position: 'grid', column_order: 'auto', slot_hold_minutes: 30, grid_invert: false, grid_history: true, kw_decimals: 1, extra_size: 'small', fit_screen: true, max_height: 0, max_scale: 3, fuse_rating: 100, inverter: false, inverter_limit: 11000, solar_max_power: 6000, auto_discover: false,
   grouping: false, group_by: 'area', group_expand: 'popup', group_timeout: 20, group_ungrouped: 'ring', group_min: 2,
   unknown: false, subdevice_display: 'always', subdevice_other: true, auto_hold: 120, hide_below: 5, flow_min: 5, device_glow_max: 2000, speed: 1,
 };
@@ -3257,7 +3410,7 @@ const MEC_EDITOR_LABELS = {
   grid_current: 'Grid current sensor(s) (A, optional; several = per phase)', phases: 'Grid phases (used when no current sensor)',
   battery_scale: 'Battery size (shrinks automatically with 2 or 3 batteries)', battery_name: 'Name (optional)',
   b2_name: 'Name (optional)', b2_charge: 'Charge power (into battery, W)', b2_discharge: 'Discharge power (out to house, W)', b2_soc: 'State of charge (%)', b2_solar: 'Solar direct to this battery (W, optional)', b2_extra: 'Extra reading (optional sensor)', b2_limit: 'Max discharge (W; blank = inverter limit)',
-  b3_name: 'Name (optional)', b3_charge: 'Charge power (into battery, W)', b3_discharge: 'Discharge power (out to house, W)', b3_soc: 'State of charge (%)', b3_solar: 'Solar direct to this battery (W, optional)', b3_extra: 'Extra reading (optional sensor)', b3_limit: 'Max discharge (W; blank = inverter limit)', slot_hold_minutes: 'Keep an idle device\'s position for', column_order: 'Left column order, top to bottom', house_position: 'House position', slot_hold_minutes: 'Keep an idle device\'s position for',
+  b3_name: 'Name (optional)', b3_charge: 'Charge power (into battery, W)', b3_discharge: 'Discharge power (out to house, W)', b3_soc: 'State of charge (%)', b3_solar: 'Solar direct to this battery (W, optional)', b3_extra: 'Extra reading (optional sensor)', b3_limit: 'Max discharge (W; blank = inverter limit)', slot_hold_minutes: 'Keep an idle device\'s position for', layout_mode: 'Diagram layout', column_order: 'Left column order, top to bottom', house_position: 'House position',
   label_house: 'House label', label_grid: 'Grid label', label_battery: 'Battery label', label_solar: 'Solar label', label_inverter: 'Inverter label', label_to_house: '"to house" label', label_to_battery: '"to battery" label', battery_charge: 'Battery charge power (into battery, W)',
   battery_discharge: 'Battery discharge power (out to house, W)', battery_soc: 'Battery state of charge (%)',
   inverter: 'Show Hybrid Inverter (Grid + Solar + Battery → Inverter → House)', inverter_name: 'Inverter name (optional)', inverter_power: 'Inverter power sensor (W, optional; blank = auto)', inverter_extra: 'Extra reading (optional sensor, e.g. temperature)',

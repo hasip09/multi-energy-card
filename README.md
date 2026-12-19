@@ -145,6 +145,7 @@ devices:
 | `grid_extra`, `solar_extra`, `house_extra`, `battery_extra` | | Optional second sensor shown in a small circle on the pylon, solar panel, house or battery (see [Extra readings](#extra-readings)). Batteries 2 and 3 take `extra` inside `batteries:` |
 | `extra_size` | `small` | Text size of the extra readings: `small`, or `large` (2 px bigger) |
 | `kw_decimals` | `1` | Decimal places for readings of 1 kW or more: `1` (1.2 kW) or `2` (1.23 kW) |
+| `layout_mode` | `radial` | Diagram layout: `radial` (classic circular ring around House) or `horizontal` (widescreen left-to-right tree with curved S-wires and leftward Inverter branches — ideal for 16:9 wall tablets & monitors) |
 | `fit_screen` | `true` | Automatically scale the diagram to fit both card width and available screen height (prevents vertical scrolling on wall tablets, kiosks, and monitors) |
 | `max_height` | `0` | Optional fixed maximum diagram height in pixels (`0` = automatic screen fit when `fit_screen: true`) |
 | `max_scale` | `3` | How far the card may enlarge on a wide card. The whole layout keeps its proportions. `1` = never enlarge beyond the natural size |
